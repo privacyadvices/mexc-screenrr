@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -16,7 +16,13 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "MEXC Futures Screener",
-  description: "Real-time crypto futures screener for MEXC USDT perpetuals",
+  description:
+    "Real-time perpetual futures screener across MEXC, Bybit, Gate.io, Binance, and Hyperliquid",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#0a0a0a",
+  colorScheme: "dark",
 };
 
 export default function RootLayout({
@@ -25,8 +31,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`h-full ${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html
+      lang="en"
+      className={`dark h-full ${inter.variable} ${jetbrainsMono.variable}`}
+    >
+      <body className="min-h-full flex flex-col bg-[#0a0a0a] text-[#e5e5e5] antialiased">
+        {children}
+      </body>
     </html>
   );
 }

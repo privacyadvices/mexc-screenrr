@@ -30,13 +30,48 @@ import {
   formatFundingPerHour,
   formatNumber,
   formatPercent,
-  formatPrice,
+  formatPriceDisplay,
+  formatSectorLabel,
+  isNeutralFunding,
   parseFilterInput,
   type BtcCorrTimeframe,
   type CompareOp,
   type ScreenerResponse,
   type Timeframe,
 } from "@/lib/screener";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  BanIcon,
+  BellIcon,
+  BoltIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  CloseIcon,
+  ColumnsIcon,
+  CopyIcon,
+  DockDownIcon,
+  DockSideIcon,
+  DockTopIcon,
+  ExternalLinkIcon,
+  FilterIcon,
+  FlameIcon,
+  GlobeIcon,
+  MagnetIcon,
+  MaximizeIcon,
+  MonitorIcon,
+  PencilIcon,
+  PinIcon,
+  RefreshIcon,
+  SearchIcon,
+  SparklesIcon,
+  StarIcon,
+  TagIcon,
+  TargetIcon,
+  VolumeOffIcon,
+  VolumeUpIcon,
+} from "@/components/TerminalIcons";
 import {
   ExchangeBadgeIcon,
   OrionAlertsDrawer,
@@ -140,6 +175,7 @@ interface LiveTickPatch {
   updatedAt: number;
 }
 
+const ROW_HEIGHT = 37;
 const SETTINGS_STORAGE_KEY = "mexc-screener-workspace-v4";
 const SAVED_PRESETS_STORAGE_KEY = "mexc-screener-saved-filter-presets-v1";
 const ALERT_RULES_STORAGE_KEY = "mexc-screener-alert-rules-v1";
@@ -458,10 +494,10 @@ function getMetricValue(row: Row, group: GroupKey, timeframe: string): number | 
 }
 
 function colorForSigned(v: number | null | undefined): string {
-  if (v === null || v === undefined || Number.isNaN(v)) return "text-zinc-600";
+  if (v === null || v === undefined || Number.isNaN(v)) return "text-[#737373]";
   if (v > 0) return "text-[#3ee0a1]";
   if (v < 0) return "text-[#ff6b81]";
-  return "text-zinc-400";
+  return "text-[#737373]";
 }
 
 function renderMetricValue(group: GroupKey, value: number | null): string {
@@ -545,7 +581,7 @@ function compare(value: number | null, op: CompareOp, target: number, target2?: 
 }
 
 function colWidth(key: string): string {
-  if (key === "symbol") return "208px";
+  if (key === "symbol") return "clamp(240px, 48vw, 272px)";
   if (key === "price") return "110px";
   if (key === "fundingRate1h" || key === "funding") return "112px";
   if (key === "rangePos24h") return "106px";
@@ -562,21 +598,21 @@ function cellStyle(key: string): { minWidth: string; width: string; flex: string
 
 function headerAccentClass(key: string): string {
   if (key.startsWith("changePct:") || key.startsWith("changeUsd:") || key === "change7dPct" || key === "change30dPct") {
-    return "border-t-2 border-t-cyan-500/60";
+    return "border-t border-t-[#3ee0a1]/25";
   }
   if (key === "oiUsd" || key.startsWith("oiChangePct:") || key.startsWith("oiChangeUsd:") || key === "oiToMcapPct") {
-    return "border-t-2 border-t-violet-500/60";
+    return "border-t border-t-[#383838]";
   }
   if (key === "rvol" || key.startsWith("volume:") || key.startsWith("volChangePct:") || key.startsWith("volChangeUsd:") || key === "volToOi") {
-    return "border-t-2 border-t-sky-500/60";
+    return "border-t border-t-[#383838]";
   }
   if (key.startsWith("cvd:")) {
-    return "border-t-2 border-t-emerald-500/60";
+    return "border-t border-t-[#3ee0a1]/25";
   }
   if (key === "fundingRate1h" || key === "funding" || key === "basisPct") {
-    return "border-t-2 border-t-amber-500/60";
+    return "border-t border-t-[#f59e0b]/25";
   }
-  return "border-t-2 border-t-transparent";
+  return "border-t border-t-transparent";
 }
 
 function heatBgForPct(val: number | null | undefined): string {
@@ -597,12 +633,12 @@ function isNoisePct(val: number | null | undefined): boolean {
 
 /** RVOL is a ratio around 1.0x — below average volume is not "bearish", so keep it neutral */
 function rvolClass(rv: number | null | undefined): string {
-  if (rv === null || rv === undefined || !Number.isFinite(rv)) return "text-zinc-600";
-  if (rv >= 5) return "font-bold text-amber-200 bg-amber-500/[0.14]";
-  if (rv >= 2.5) return "font-bold text-amber-300";
-  if (rv >= 1.5) return "font-semibold text-sky-300";
-  if (rv >= 1) return "text-zinc-200";
-  return "text-zinc-500";
+  if (rv === null || rv === undefined || !Number.isFinite(rv)) return "text-[#737373]";
+  if (rv >= 5) return "font-bold text-[#f59e0b] bg-[#f59e0b]/10";
+  if (rv >= 2.5) return "font-bold text-[#f59e0b]";
+  if (rv >= 1.5) return "font-semibold text-[#e5e5e5]";
+  if (rv >= 1) return "text-[#a3a3a3]";
+  return "text-[#737373]";
 }
 
 const US_STOCK_SECTORS = new Set(["usstocks", "stock", "stockindex", "etf", "preipo", "stockmeme", "techgiants"]);
@@ -733,23 +769,37 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
   // Real-time Multi-Exchange WebSocket state
   const [wsEnabled, setWsEnabled] = useState(true);
   const [wsConnected, setWsConnected] = useState(false);
+  const [wsReconnects, setWsReconnects] = useState(0);
   const [livePatches, setLivePatches] = useState<Record<string, LiveTickPatch>>({});
   const [priceFlashes, setPriceFlashes] = useState<Record<string, "up" | "down">>({});
   const prevPricesRef = useRef<Record<string, number>>({});
 
+  const [copiedSymbol, setCopiedSymbol] = useState<string | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastAlertScanAtRef = useRef<number>(0);
+
   const tableBodyRef = useRef<HTMLDivElement>(null);
-  const topScrollTrackRef = useRef<HTMLDivElement>(null);
-  const topScrollThumbRef = useRef<HTMLDivElement>(null);
-  const hScrollTrackRef = useRef<HTMLDivElement>(null);
-  const hScrollThumbRef = useRef<HTMLDivElement>(null);
-  const topSliderRef = useRef<HTMLInputElement>(null);
-  const bottomSliderRef = useRef<HTMLInputElement>(null);
-  const hDragRef = useRef<{ active: boolean; startX: number; startScrollLeft: number; movablePx: number }>({
-    active: false,
-    startX: 0,
-    startScrollLeft: 0,
-    movablePx: 1,
-  });
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    };
+  }, []);
+
+  const copyTicker = useCallback((e: React.MouseEvent, text: string, key: string) => {
+    e.stopPropagation();
+    try {
+      void navigator.clipboard?.writeText(text).catch(() => {});
+    } catch {
+      // Ignore clipboard API unavailability
+    }
+    setCopiedSymbol(key);
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => {
+      setCopiedSymbol((prev) => (prev === key ? null : prev));
+    }, 1500);
+  }, []);
 
   const [enabledPresets, setEnabledPresets] = useState<Record<PresetId, boolean>>({
     highVolume: false,
@@ -1223,6 +1273,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
     wasDropdownLockedRef.current = false;
     setLoading(true);
     setData(null);
+    setWsReconnects(0);
     setLivePatches({});
     setPriceFlashes({});
     prevPricesRef.current = {};
@@ -1656,6 +1707,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
         setWsConnected(false);
         if (pingTimer) clearInterval(pingTimer);
         if (alive) {
+          setWsReconnects((c) => c + 1);
           reconnectTimer = setTimeout(connect, 3_000);
         }
       };
@@ -1818,17 +1870,19 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
     });
   }, [data, exchange, livePatches]);
 
-  // Live Alert Rule Evaluator (evaluates active rules against mergedRows with 180s per-coin cooldown)
+  const enabledAlertRules = useMemo(() => alertRules.filter((r) => r.enabled), [alertRules]);
+
+  // Live Alert Rule Evaluator (evaluates active rules against mergedRows with 1s scan throttle & per-coin cooldown)
   useEffect(() => {
-    if (!mergedRows.length) return;
-    const enabledRules = alertRules.filter((r) => r.enabled);
-    if (!enabledRules.length) return;
+    if (!enabledAlertRules.length || !mergedRows.length) return;
 
     const now = Date.now();
+    if (now - lastAlertScanAtRef.current < 1_000) return;
+    lastAlertScanAtRef.current = now;
     const newEvents: TriggeredAlertEvent[] = [];
     let soundToPlay: AlertConditionRule["sound"] | null = null;
 
-    for (const rule of enabledRules) {
+    for (const rule of enabledAlertRules) {
       const label = FILTER_FIELD_OPTIONS.find((f) => f.value === rule.field)?.label ?? rule.field;
       const cmpOp: CompareOp = rule.op === "gt" ? ">" : rule.op === "lt" ? "<" : "abs_gt";
       const requiresVerifiedKlines = isKlineDependentSortKey(rule.field);
@@ -1875,7 +1929,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
         playAlertSound(soundToPlay);
       }
     }
-  }, [mergedRows, alertRules, exchange, soundEnabled]);
+  }, [mergedRows, enabledAlertRules, exchange, soundEnabled]);
 
   // Available sectors / categories across exchange contracts
   const availableSectors = useMemo(() => {
@@ -2392,9 +2446,9 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
             : dropdownHeightMode === "medium"
               ? Math.max(440, Math.round((tableViewport.height || 720) * 0.65))
               : Math.max(320, Math.min(740, (tableViewport.height || 720) - (showChartMatrix ? 336 : 210)));
-        return 36 + ch + (showChartMatrix ? 290 : 140);
+        return ROW_HEIGHT + ch + (showChartMatrix ? 290 : 140);
       }
-      return 36;
+      return ROW_HEIGHT;
     },
     [dockMode, selectedSymbol, rows, dropdownHeightMode, tableViewport.height, showChartMatrix],
   );
@@ -2551,7 +2605,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
   ]);
 
   // Measure the open inline dropdown row directly so itemSizeCache always matches its exact expanded DOM height
-  // even while smooth scrolling is in progress, while collapsed rows always use their exact 36px height.
+  // even while smooth scrolling is in progress, while collapsed rows always use their exact ROW_HEIGHT (37px).
   useEffect(() => {
     const raf = window.requestAnimationFrame(() => {
       const container = tableBodyRef.current;
@@ -2560,7 +2614,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
       if (openNode) {
         rowVirtualizer.measureElement(openNode);
         const idx = Number(openNode.getAttribute("data-index"));
-        if (Number.isFinite(idx) && idx >= 0 && openNode.offsetHeight > 36) {
+        if (Number.isFinite(idx) && idx >= 0 && openNode.offsetHeight > ROW_HEIGHT) {
           rowVirtualizer.resizeItem(idx, openNode.offsetHeight);
         }
       }
@@ -2568,62 +2622,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
     return () => window.cancelAnimationFrame(raf);
   }, [selectedSymbol, dockMode, showChartMatrix, dropdownHeightMode, tableViewport.height, rows, rowVirtualizer]);
 
-  // Sync horizontal scrollbar thumb & range sliders directly via DOM refs at 120fps (0 React re-renders)
-  const syncHorizontalSliderDOM = useCallback(() => {
-    const el = tableBodyRef.current;
-    if (!el) return;
-    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
-    const ratio = maxScroll > 0 ? Math.min(1, Math.max(0, el.scrollLeft / maxScroll)) : 0;
-    const sliderVal = String(Math.round(ratio * 1000));
-
-    if (topSliderRef.current && topSliderRef.current.value !== sliderVal) {
-      topSliderRef.current.value = sliderVal;
-    }
-    if (bottomSliderRef.current && bottomSliderRef.current.value !== sliderVal) {
-      bottomSliderRef.current.value = sliderVal;
-    }
-
-    const visibleFrac = el.scrollWidth > 0 ? Math.min(1, Math.max(0.12, el.clientWidth / el.scrollWidth)) : 1;
-
-    const topTrack = topScrollTrackRef.current;
-    const topThumb = topScrollThumbRef.current;
-    if (topTrack && topThumb) {
-      const trackW = topTrack.clientWidth;
-      const thumbW = Math.max(56, Math.round(trackW * visibleFrac));
-      const thumbX = Math.round(Math.max(0, trackW - thumbW) * ratio);
-      topThumb.style.width = `${thumbW}px`;
-      topThumb.style.transform = `translate3d(${thumbX}px, 0, 0)`;
-    }
-
-    const track = hScrollTrackRef.current;
-    const thumb = hScrollThumbRef.current;
-    if (track && thumb) {
-      const trackW = track.clientWidth;
-      const thumbW = Math.max(56, Math.round(trackW * visibleFrac));
-      const thumbX = Math.round(Math.max(0, trackW - thumbW) * ratio);
-      thumb.style.width = `${thumbW}px`;
-      thumb.style.transform = `translate3d(${thumbX}px, 0, 0)`;
-    }
-  }, []);
-
-  const setTableScrollRatio = useCallback(
-    (ratio0to1000: number) => {
-      const el = tableBodyRef.current;
-      if (!el) return;
-      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
-      el.scrollLeft = (Math.max(0, Math.min(1000, ratio0to1000)) / 1000) * maxScroll;
-      syncHorizontalSliderDOM();
-    },
-    [syncHorizontalSliderDOM],
-  );
-
-  const nudgeTableScroll = useCallback((deltaPx: number) => {
-    const el = tableBodyRef.current;
-    if (!el) return;
-    el.scrollBy({ left: deltaPx, behavior: "smooth" });
-  }, []);
-
-  // Track exact visible width and height of the table scroll viewport & sync horizontal slider
+  // Track exact visible width and height of the table scroll viewport
   useEffect(() => {
     const el = tableBodyRef.current;
     if (!el) return;
@@ -2632,59 +2631,64 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
         width: el.clientWidth,
         height: el.clientHeight,
       });
-      syncHorizontalSliderDOM();
     };
     updateViewport();
-    const onScroll = () => {
-      syncHorizontalSliderDOM();
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
     const ro = new ResizeObserver(updateViewport);
     ro.observe(el);
     window.addEventListener("resize", updateViewport);
     return () => {
-      el.removeEventListener("scroll", onScroll);
       ro.disconnect();
       window.removeEventListener("resize", updateViewport);
     };
-  }, [data, loading, visibleColumns.length, showSparkline, syncHorizontalSliderDOM]);
+  }, [data, loading, visibleColumns.length, showSparkline]);
 
-  // Window drag listeners for custom top & bottom horizontal scrollbar thumbs
-  useEffect(() => {
-    const onWinMove = (e: MouseEvent) => {
-      if (!hDragRef.current.active) return;
-      const el = tableBodyRef.current;
-      if (!el) return;
-      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
-      const movableTrack = Math.max(1, hDragRef.current.movablePx);
-      const dx = e.clientX - hDragRef.current.startX;
-      const scrollDelta = (dx / movableTrack) * maxScroll;
-      el.scrollLeft = Math.max(0, Math.min(maxScroll, hDragRef.current.startScrollLeft + scrollDelta));
-      syncHorizontalSliderDOM();
-    };
-    const onWinUp = () => {
-      hDragRef.current.active = false;
-    };
-    window.addEventListener("mousemove", onWinMove);
-    window.addEventListener("mouseup", onWinUp);
-    return () => {
-      window.removeEventListener("mousemove", onWinMove);
-      window.removeEventListener("mouseup", onWinUp);
-    };
-  }, [syncHorizontalSliderDOM]);
-
-  // Keyboard navigation (`↑` / `↓` when a ticker chart is open, `Escape` to close chart)
+  // Keyboard shortcuts (`/` or `Cmd/Ctrl+K` to focus search, `Escape` to close modals/drawers/chart, `↑`/`↓` to step rows)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-      if (!rows.length || !selectedSymbol) return;
-
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setSelectedSymbol(null);
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || target?.isContentEditable) {
+        if (e.key === "Escape") {
+          target?.blur();
+        }
         return;
       }
+
+      if (
+        (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey) ||
+        ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k")
+      ) {
+        if (showFilters || showColumns || showAlerts) return;
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (showFilters) {
+          e.preventDefault();
+          setShowFilters(false);
+          return;
+        }
+        if (showColumns) {
+          e.preventDefault();
+          setShowColumns(false);
+          return;
+        }
+        if (showAlerts) {
+          e.preventDefault();
+          setShowAlerts(false);
+          return;
+        }
+        if (selectedSymbol) {
+          e.preventDefault();
+          setSelectedSymbol(null);
+          return;
+        }
+      }
+
+      if (!rows.length || !selectedSymbol) return;
 
       if (e.key === "ArrowDown" || e.key === "j") {
         e.preventDefault();
@@ -2706,7 +2710,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [rows, selectedSymbol, rowVirtualizer]);
+  }, [rows, selectedSymbol, rowVirtualizer, showFilters, showColumns, showAlerts]);
 
   const tv = useMemo(() => {
     if (!selectedSymbol) return null;
@@ -2750,7 +2754,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
     if (rows[nextIdx]) {
       setSelectedSymbol(rows[nextIdx].symbol);
       if (dockMode === "dropdown" && tableBodyRef.current) {
-        const targetTop = Math.max(0, nextIdx * 36 - 36);
+        const targetTop = Math.max(0, nextIdx * ROW_HEIGHT - ROW_HEIGHT);
         window.requestAnimationFrame(() => {
           tableBodyRef.current?.scrollTo({ top: targetTop, behavior: "smooth" });
         });
@@ -3042,6 +3046,11 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
   };
 
   const clearAllFilters = () => {
+    setQuery("");
+    setExcludedSymbolsInput("");
+    setExcludedKeywordsInput("");
+    setWatchOnly(false);
+    setScopeMode("all");
     setManualFilters([]);
     setBuilderValue("");
     setBuilderValue2("");
@@ -3074,11 +3083,44 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
   const activeFilterCount =
     effectiveManualFilters.length +
     Object.values(enabledPresets).filter(Boolean).length +
+    (query.trim() ? 1 : 0) +
+    (excludedSymbolsInput.trim() ? 1 : 0) +
+    (excludedKeywordsInput.trim() ? 1 : 0) +
     (selectedSector !== "all" ? 1 : 0) +
     excludedSectors.size +
     (hideUsStocks ? 1 : 0) +
     (hideAllTradFi ? 1 : 0) +
-    (watchOnly ? 1 : 0);
+    (watchOnly ? 1 : 0) +
+    (scopeMode === "active" ? 1 : 0);
+
+  const activeFilterReasons = useMemo(() => {
+    const reasons: string[] = [];
+    if (query.trim()) reasons.push(`Search "${query.trim()}"`);
+    if (watchOnly) reasons.push("Watchlist Only");
+    if (scopeMode === "active") reasons.push("Scope: Active (>= $25K 24h Vol)");
+    if (selectedSector !== "all") reasons.push(`Sector: ${formatSectorLabel(selectedSector)}`);
+    if (excludedSectors.size > 0) reasons.push(`${excludedSectors.size} excluded sector(s)`);
+    if (hideUsStocks) reasons.push("US Stocks hidden");
+    if (hideAllTradFi) reasons.push("TradFi hidden");
+    const activeScannerKeys = (Object.keys(enabledPresets) as PresetId[]).filter((k) => enabledPresets[k]);
+    if (activeScannerKeys.length > 0) reasons.push(`Scanners: ${activeScannerKeys.join(", ")}`);
+    if (effectiveManualFilters.length > 0) reasons.push(`${effectiveManualFilters.length} custom rule(s)`);
+    if (excludedSymbolsInput.trim()) reasons.push(`Hidden symbols: ${excludedSymbolsInput.trim()}`);
+    if (excludedKeywordsInput.trim()) reasons.push(`Excluded text: ${excludedKeywordsInput.trim()}`);
+    return reasons;
+  }, [
+    query,
+    watchOnly,
+    scopeMode,
+    selectedSector,
+    excludedSectors.size,
+    hideUsStocks,
+    hideAllTradFi,
+    enabledPresets,
+    effectiveManualFilters.length,
+    excludedSymbolsInput,
+    excludedKeywordsInput,
+  ]);
 
   const renderChartAndInspector = () => {
     if (!selectedSymbol) return null;
@@ -3092,13 +3134,17 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
     const chartHeightClass =
       dockMode === "dropdown"
         ? ""
-        : chartWidthMode === "max" || dockMode === "top"
+        : dockMode === "top"
           ? showChartMatrix
-            ? "h-[580px]"
-            : "h-[700px]"
-          : showChartMatrix
-            ? "h-[490px] 2xl:h-[540px]"
-            : "h-[640px] 2xl:h-[700px]";
+            ? "h-[240px] sm:h-[260px]"
+            : "h-[300px] sm:h-[340px]"
+          : chartWidthMode === "max"
+            ? showChartMatrix
+              ? "h-[420px]"
+              : "h-[520px]"
+            : showChartMatrix
+              ? "h-[490px] 2xl:h-[540px]"
+              : "h-[640px] 2xl:h-[700px]";
 
     const dropdownChartHeightPx =
       dockMode === "dropdown"
@@ -3118,78 +3164,88 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
     return (
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex flex-col overflow-hidden rounded-xl border border-cyan-500/35 bg-[#090b11] shadow-[0_14px_44px_rgba(0,0,0,0.75)]"
+        className="flex flex-col overflow-hidden rounded-lg border border-[#242424] bg-[#0a0a0a]"
       >
         {/* Top Bar 1: Symbol Identity, Live Price, Stepper & Panel Controls */}
-        <div className="border-b border-[#191d28] bg-gradient-to-r from-[#0e121c] via-[#0c0f18] to-[#0e121c] px-3 py-2">
+        <div className="border-b border-[#1a1a1a] bg-[#0f0f0f] px-3 py-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* Left: Prev/Next Stepper + Star + Avatar + Symbol + Live Price */}
+            {/* Left: Prev/Next Stepper + Star + Avatar + Symbol + Copy + Live Price */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center overflow-hidden rounded-md border border-zinc-700/80 bg-[#080a0f]">
+              <div className="flex items-center overflow-hidden rounded-md border border-[#242424] bg-[#0a0a0a]">
                 <button
                   type="button"
                   onClick={() => stepSelectedSymbol(-1)}
                   disabled={currentIdx <= 0}
-                  className="px-1.5 py-1 text-[10px] font-bold text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-30"
+                  aria-label="Previous ticker"
+                  className="px-1.5 py-1 text-[#a3a3a3] transition-colors hover:bg-[#171717] hover:text-[#e5e5e5] disabled:opacity-30"
                   title="Previous ticker in table (↑ / k)"
                 >
-                  ▲
+                  <ChevronUpIcon className="h-3 w-3" />
                 </button>
-                <span className="border-x border-zinc-800 px-1.5 font-mono text-[10px] text-zinc-400">
+                <span className="border-x border-[#1a1a1a] px-1.5 font-mono text-[10px] text-[#a3a3a3]">
                   {currentIdx >= 0 ? `#${currentIdx + 1}` : "—"}
                 </span>
                 <button
                   type="button"
                   onClick={() => stepSelectedSymbol(1)}
                   disabled={currentIdx < 0 || currentIdx >= rows.length - 1}
-                  className="px-1.5 py-1 text-[10px] font-bold text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-30"
+                  aria-label="Next ticker"
+                  className="px-1.5 py-1 text-[#a3a3a3] transition-colors hover:bg-[#171717] hover:text-[#e5e5e5] disabled:opacity-30"
                   title="Next ticker in table (↓ / j)"
                 >
-                  ▼
+                  <ChevronDownIcon className="h-3 w-3" />
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={() => toggleWatch(selectedSymbol)}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-all ${
+                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors ${
                   isStarred
-                    ? "border-amber-400/80 bg-amber-500/25 text-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.25)] hover:bg-amber-500/35"
-                    : "border-zinc-700 bg-[#141824] text-zinc-300 hover:border-amber-400/60 hover:bg-amber-500/15 hover:text-amber-200"
+                    ? "border-[#f59e0b]/40 bg-[#f59e0b]/15 text-[#f59e0b] hover:bg-[#f59e0b]/25"
+                    : "border-[#242424] bg-[#141414] text-[#a3a3a3] hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5]"
                 }`}
                 title={isStarred ? "Remove from Watchlist" : "Add to Watchlist / Pin"}
               >
-                <svg
-                  className="h-3.5 w-3.5"
-                  viewBox="0 0 24 24"
-                  fill={isStarred ? "currentColor" : "none"}
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                </svg>
+                <StarIcon filled={isStarred} className="h-3.5 w-3.5" />
                 <span>{isStarred ? "Starred" : "Star"}</span>
               </button>
 
               <div className="flex items-center gap-1.5">
                 <TokenAvatar symbol={dispSym} iconUrl={selectedRow?.iconUrl} />
-                <span className="text-base font-bold tracking-tight text-white">{dispSym}</span>
-                <span className="rounded border border-zinc-700/80 bg-zinc-800/80 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-300">
+                <span className="text-base font-bold tracking-tight text-[#e5e5e5]">{dispSym}</span>
+                <button
+                  type="button"
+                  onClick={(e) => copyTicker(e, dispSym, `inspector:${selectedSymbol}`)}
+                  aria-label={`Copy ${dispSym} ticker`}
+                  title={`Copy ${dispSym}`}
+                  className="inline-flex items-center gap-1 rounded border border-[#242424] bg-[#141414] px-1.5 py-0.5 text-[10px] font-medium text-[#a3a3a3] transition-colors hover:border-[#383838] hover:text-[#e5e5e5]"
+                >
+                  {copiedSymbol === `inspector:${selectedSymbol}` ? (
+                    <>
+                      <CheckIcon className="h-3 w-3 text-[#3ee0a1]" />
+                      <span className="text-[#3ee0a1]">Copied</span>
+                    </>
+                  ) : (
+                    <CopyIcon className="h-3 w-3" />
+                  )}
+                </button>
+                <span className="rounded border border-[#242424] bg-[#141414] px-1.5 py-0.5 text-[10px] font-semibold text-[#a3a3a3]">
                   {EXCHANGE_LABEL[exchange]}
                 </span>
               </div>
 
               {selectedRow && (
-                <div className="flex items-center gap-1.5 pl-1 font-mono">
-                  <span className="text-base font-bold text-zinc-100">
-                    ${formatPrice(selectedRow.price, selectedRow.priceScale)}
+                <div className="flex items-center gap-1.5 pl-1 tabular-nums">
+                  <span className="text-base font-bold text-[#e5e5e5]">
+                    {formatPriceDisplay(selectedRow.price, selectedRow.priceScale)}
                   </span>
                   {chg24h !== null && (
                     <span
-                      className={`rounded px-1.5 py-0.5 text-[11px] font-bold ${
+                      className={`rounded border px-1.5 py-0.5 text-[11px] font-bold ${
                         chg24h >= 0
-                          ? "bg-emerald-500/15 text-[#3ee0a1] border border-emerald-500/30"
-                          : "bg-rose-500/15 text-[#ff6b81] border border-rose-500/30"
+                          ? "border-[#3ee0a1]/30 bg-[#3ee0a1]/10 text-[#3ee0a1]"
+                          : "border-[#ff6b81]/30 bg-[#ff6b81]/10 text-[#ff6b81]"
                       }`}
                       title="24h Change %"
                     >
@@ -3200,12 +3256,12 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
               )}
 
               {selectedRow?.maxLeverage && (
-                <span className="rounded bg-cyan-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-300">
+                <span className="rounded border border-[#242424] bg-[#141414] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#a3a3a3]">
                   {selectedRow.maxLeverage}x
                 </span>
               )}
               {selectedRow?.isZeroFee && (
-                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-300">
+                <span className="rounded border border-[#3ee0a1]/30 bg-[#3ee0a1]/10 px-1.5 py-0.5 text-[10px] font-bold text-[#3ee0a1]">
                   0% FEE
                 </span>
               )}
@@ -3215,34 +3271,35 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
             <div className="flex flex-wrap items-center gap-1.5">
               {/* Quick Chart Placement Mode Switcher (Dropdown vs Top vs Sidebar) */}
               <div
-                className="flex items-center overflow-hidden rounded-md border border-zinc-700/80 bg-[#08090d] p-0.5"
+                className="flex items-center overflow-hidden rounded-md border border-[#242424] bg-[#0a0a0a] p-0.5"
                 title="Switch how the chart opens: Inline Row Dropdown, Top Drawer, or Right Sidebar"
               >
                 {(
                   [
-                    { id: "dropdown", label: "▾ Row Dropdown" },
-                    { id: "top", label: "⬒ Top Drawer" },
-                    { id: "right", label: "◨ Sidebar" },
+                    { id: "dropdown", label: "Row Dropdown", Icon: DockDownIcon },
+                    { id: "top", label: "Top Drawer", Icon: DockTopIcon },
+                    { id: "right", label: "Sidebar", Icon: DockSideIcon },
                   ] as const
                 ).map((mode) => (
                   <button
                     key={mode.id}
                     type="button"
                     onClick={() => setDockMode(mode.id)}
-                    className={`rounded px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                       dockMode === mode.id
-                        ? "bg-cyan-500/25 text-cyan-200 border border-cyan-500/50"
-                        : "text-zinc-400 hover:text-zinc-200"
+                        ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                        : "border border-transparent text-[#737373] hover:text-[#e5e5e5]"
                     }`}
                   >
-                    {mode.label}
+                    <mode.Icon className="h-3 w-3" />
+                    <span>{mode.label}</span>
                   </button>
                 ))}
               </div>
 
               {dockMode === "dropdown" && (
                 <div
-                  className="flex items-center overflow-hidden rounded-md border border-zinc-700/80 bg-[#08090d] p-0.5"
+                  className="flex items-center overflow-hidden rounded-md border border-[#242424] bg-[#0a0a0a] p-0.5"
                   title="Dropdown chart height preset (Fit Screen automatically sizes the chart to fit your monitor height)"
                 >
                   {(
@@ -3258,8 +3315,8 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                       onClick={() => setDropdownHeightMode(hMode.id)}
                       className={`rounded px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                         dropdownHeightMode === hMode.id
-                          ? "bg-violet-500/25 text-violet-200 border border-violet-500/50"
-                          : "text-zinc-400 hover:text-zinc-200"
+                          ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                          : "border border-transparent text-[#737373] hover:text-[#e5e5e5]"
                       }`}
                     >
                       {hMode.label}
@@ -3270,7 +3327,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
 
               {dockMode === "right" && (
                 <div
-                  className="flex items-center overflow-hidden rounded-md border border-zinc-700/80 bg-[#08090d] p-0.5"
+                  className="flex items-center overflow-hidden rounded-md border border-[#242424] bg-[#0a0a0a] p-0.5"
                   title="Chart panel width"
                 >
                   {(
@@ -3278,20 +3335,21 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                       { id: "std", label: "Compact" },
                       { id: "wide", label: "Wide" },
                       { id: "half", label: "50 / 50" },
-                      { id: "max", label: "⛶ Max" },
+                      { id: "max", label: "Max" },
                     ] as const
                   ).map((sz) => (
                     <button
                       key={sz.id}
                       type="button"
                       onClick={() => setChartWidthMode(sz.id)}
-                      className={`rounded px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                         chartWidthMode === sz.id
-                          ? "bg-violet-500/25 text-violet-200 border border-violet-500/50"
-                          : "text-zinc-400 hover:text-zinc-200"
+                          ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                          : "border border-transparent text-[#737373] hover:text-[#e5e5e5]"
                       }`}
                     >
-                      {sz.label}
+                      {sz.id === "max" && <MaximizeIcon className="h-3 w-3" />}
+                      <span>{sz.label}</span>
                     </button>
                   ))}
                 </div>
@@ -3300,47 +3358,49 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                 href={toExchangeTradeUrl(exchange, selectedSymbol)}
                 target="_blank"
                 rel="noreferrer"
-                className="rounded-md border border-emerald-500/50 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                className="inline-flex items-center gap-1 rounded-md border border-[#3ee0a1]/40 bg-[#3ee0a1]/10 px-2.5 py-1 text-[11px] font-semibold text-[#3ee0a1] transition-colors hover:bg-[#3ee0a1]/20"
               >
-                Trade {EXCHANGE_LABEL[exchange]} ↗
+                <span>Trade {EXCHANGE_LABEL[exchange]}</span>
+                <ExternalLinkIcon className="h-3 w-3" />
               </a>
               <a
                 href={toTradingViewChartUrl(exchange, selectedSymbol)}
                 target="_blank"
                 rel="noreferrer"
-                className="rounded-md border border-zinc-700 bg-[#12151e] px-2 py-1 text-[11px] text-zinc-300 hover:border-zinc-500 hover:text-white"
+                className="inline-flex items-center gap-1 rounded-md border border-[#242424] bg-[#141414] px-2 py-1 text-[11px] text-[#a3a3a3] transition-colors hover:border-[#383838] hover:text-[#e5e5e5]"
                 title="Open in full TradingView tab"
               >
-                TV ↗
+                <span>TV</span>
+                <ExternalLinkIcon className="h-3 w-3" />
               </a>
               <button
                 type="button"
                 onClick={() => setSelectedSymbol(null)}
-                className="inline-flex items-center gap-1 rounded-md border border-rose-500/60 bg-rose-500/20 px-3 py-1 text-[11px] font-bold text-rose-100 shadow-[0_0_10px_rgba(244,63,94,0.25)] hover:bg-rose-500/35"
+                className="inline-flex items-center gap-1 rounded-md border border-[#ff6b81]/40 bg-[#ff6b81]/10 px-2.5 py-1 text-[11px] font-semibold text-[#ff6b81] transition-colors hover:bg-[#ff6b81]/20"
                 title="Close chart panel (Esc or click ticker row again)"
               >
-                <span>✕</span>
+                <CloseIcon className="h-3 w-3" />
                 <span>Close Chart</span>
               </button>
             </div>
           </div>
 
           {/* Top Bar 2: Timeframes (1m, 5m, 15m, 1h, 4h, 1D), Chart Style, Studies & Feed Source */}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800/70 pt-2">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#1a1a1a] pt-2">
             {/* Timeframe Switcher */}
             <div className="flex flex-wrap items-center gap-1.5">
-              <div className="flex items-center rounded-md border border-cyan-500/30 bg-[#07090e] p-0.5">
-                <span className="px-1.5 text-[10px] font-semibold uppercase text-zinc-500">TF</span>
+              <div className="flex items-center rounded-md border border-[#242424] bg-[#0a0a0a] p-0.5">
+                <span className="px-1.5 text-[10px] font-semibold uppercase text-[#737373]">TF</span>
                 {TV_INTERVALS.map((intv) => (
                   <button
                     key={intv.value}
                     type="button"
                     onClick={() => setTvInterval(intv.value)}
                     title={intv.title}
-                    className={`rounded px-2.5 py-0.5 font-mono text-[11px] font-bold transition-all ${
+                    className={`rounded px-2.5 py-0.5 font-mono text-[11px] font-bold transition-colors ${
                       tvInterval === intv.value
-                        ? "bg-cyan-500/30 text-cyan-100 border border-cyan-400/70 shadow-[0_0_8px_rgba(34,211,238,0.25)]"
-                        : "text-zinc-400 hover:bg-zinc-800/70 hover:text-zinc-100"
+                        ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                        : "border border-transparent text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]"
                     }`}
                   >
                     {intv.label}
@@ -3349,7 +3409,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
               </div>
 
               {/* Candle Type Switcher */}
-              <div className="flex items-center rounded-md border border-zinc-800 bg-[#07090e] p-0.5">
+              <div className="flex items-center rounded-md border border-[#242424] bg-[#0a0a0a] p-0.5">
                 {(
                   [
                     { id: "1", label: "Candles" },
@@ -3363,8 +3423,8 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                     onClick={() => setTvStyle(st.id)}
                     className={`rounded px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                       tvStyle === st.id
-                        ? "bg-zinc-700 text-zinc-100"
-                        : "text-zinc-500 hover:text-zinc-300"
+                        ? "bg-[#171717] text-[#e5e5e5]"
+                        : "text-[#737373] hover:text-[#e5e5e5]"
                     }`}
                   >
                     {st.label}
@@ -3373,8 +3433,8 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
               </div>
 
               {/* 1-Click Indicator Overlays (Including MA36 & MA60 Manual Toggles) */}
-              <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-[#07090e] p-0.5">
-                <span className="px-1 text-[10px] font-semibold uppercase text-zinc-500">Indicators</span>
+              <div className="flex items-center gap-1 rounded-md border border-[#242424] bg-[#0a0a0a] p-0.5">
+                <span className="px-1 text-[10px] font-semibold uppercase text-[#737373]">Indicators</span>
                 {(
                   [
                     { id: "MA36", label: "MA 36", dotColor: "bg-[#f23645]" },
@@ -3396,11 +3456,11 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                       className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
                         active
                           ? ind.id === "MA36"
-                            ? "bg-[#f23645]/25 text-[#ff8a93] border border-[#f23645]/60"
+                            ? "border border-[#f23645]/50 bg-[#f23645]/15 text-[#ff8a93]"
                             : ind.id === "MA60"
-                              ? "bg-[#a855f7]/25 text-[#d8b4fe] border border-[#a855f7]/60"
-                              : "bg-emerald-500/25 text-emerald-200 border border-emerald-500/50"
-                          : "text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                              ? "border border-[#a855f7]/50 bg-[#a855f7]/15 text-[#d8b4fe]"
+                              : "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                          : "border border-transparent text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]"
                       }`}
                     >
                       {ind.dotColor && <span className={`h-1.5 w-1.5 rounded-full ${ind.dotColor}`} />}
@@ -3415,30 +3475,32 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
             <div className="flex flex-wrap items-center gap-1.5">
               {/* Engine Toggle: Live % Crosshair Chart vs TradingView Embed */}
               <div
-                className="flex items-center overflow-hidden rounded-md border border-cyan-500/40 bg-[#07090e] p-0.5"
+                className="flex items-center overflow-hidden rounded-md border border-[#242424] bg-[#0a0a0a] p-0.5"
                 title="Switch between Live % Crosshair Chart (shows exact +10% / -10% cursor distance on price scale) and Classic TradingView Widget"
               >
                 <button
                   type="button"
                   onClick={() => setChartEngine("pro")}
-                  className={`rounded px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                     chartEngine === "pro"
-                      ? "bg-cyan-500/25 text-cyan-100 border border-cyan-400/60"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                      : "border border-transparent text-[#737373] hover:text-[#e5e5e5]"
                   }`}
                 >
-                  ⚡ % Crosshair Chart
+                  <BoltIcon className="h-3 w-3" />
+                  <span>% Crosshair Chart</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setChartEngine("tv")}
-                  className={`rounded px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                     chartEngine === "tv"
-                      ? "bg-cyan-500/25 text-cyan-100 border border-cyan-400/60"
-                      : "text-zinc-400 hover:text-zinc-200"
+                      ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                      : "border border-transparent text-[#737373] hover:text-[#e5e5e5]"
                   }`}
                 >
-                  📺 TV Widget
+                  <MonitorIcon className="h-3 w-3" />
+                  <span>TV Widget</span>
                 </button>
               </div>
 
@@ -3447,38 +3509,42 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                   <button
                     type="button"
                     onClick={() => setTvShowDrawingTools((v) => !v)}
-                    className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                       tvShowDrawingTools
-                        ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
-                        : "border-zinc-800 bg-[#07090e] text-zinc-500 hover:text-zinc-300"
+                        ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                        : "border-[#242424] bg-[#0a0a0a] text-[#737373] hover:text-[#a3a3a3]"
                     }`}
                     title="Show / hide left drawing tools bar inside TradingView"
                   >
-                    ✏️ Draw Tools
+                    <PencilIcon className="h-3 w-3" />
+                    <span>Draw Tools</span>
                   </button>
 
                   <div
-                    className="flex items-center rounded-md border border-zinc-800 bg-[#07090e] px-1.5 py-0.5 text-[10px]"
+                    className="flex items-center rounded-md border border-[#242424] bg-[#0a0a0a] px-1.5 py-0.5 text-[10px]"
                     title="Switch TradingView chart data source if a newly listed perpetual is not yet indexed on TV"
                   >
-                    <span className="mr-1 text-zinc-500">Feed:</span>
+                    <span className="mr-1 text-[#737373]">Feed:</span>
                     <select
+                      id="screener-tv-feed"
+                      name="tvFeed"
+                      aria-label="TradingView chart data source"
                       value={tvFeedOverride}
                       onChange={(e) =>
                         setTvFeedOverride(e.target.value as "auto" | "mexc_spot" | "bybit" | "binance")
                       }
-                      className="bg-transparent font-semibold text-zinc-200 outline-none"
+                      className="bg-transparent font-semibold text-[#e5e5e5] outline-none"
                     >
-                      <option value="auto" className="bg-[#0c0e14]">
+                      <option value="auto" className="bg-[#0f0f0f]">
                         Auto ({tv?.prefix}:{tv?.symbol})
                       </option>
-                      <option value="mexc_spot" className="bg-[#0c0e14]">
+                      <option value="mexc_spot" className="bg-[#0f0f0f]">
                         MEXC Spot ({dispSym}USDT)
                       </option>
-                      <option value="bybit" className="bg-[#0c0e14]">
+                      <option value="bybit" className="bg-[#0f0f0f]">
                         Bybit Perp ({dispSym}USDT.P)
                       </option>
-                      <option value="binance" className="bg-[#0c0e14]">
+                      <option value="binance" className="bg-[#0f0f0f]">
                         Binance Perp ({dispSym}USDT.P)
                       </option>
                     </select>
@@ -3490,28 +3556,28 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
 
           {/* Compact Single-Line Microstructure Telemetry Strip */}
           {selectedRow && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/90 bg-[#07090e] px-2.5 py-1.5 font-mono text-[11px]">
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#1a1a1a] bg-[#0a0a0a] px-2.5 py-1.5 text-[11px] tabular-nums">
               <div className="flex items-center gap-1.5">
-                <span className="font-sans text-[10px] text-zinc-500">OI:</span>
-                <span className="font-semibold text-violet-300">
+                <span className="text-[10px] text-[#737373]">OI:</span>
+                <span className="font-semibold text-[#e5e5e5]">
                   {selectedRow.oiUsd ? `$${formatNumber(selectedRow.oiUsd)}` : "—"}
                 </span>
                 {selectedRow.oiToMcapPct ? (
-                  <span className="text-[10px] text-amber-300/90" title="OI / Market Cap %">
+                  <span className="text-[10px] text-[#f59e0b]" title="OI / Market Cap %">
                     ({selectedRow.oiToMcapPct.toFixed(1)}% MC)
                   </span>
                 ) : null}
               </div>
 
-              <div className="h-3 w-px bg-zinc-800" />
+              <div className="h-3 w-px bg-[#1a1a1a]" />
 
               <div className="flex items-center gap-1.5">
-                <span className="font-sans text-[10px] text-zinc-500">Fund/h:</span>
-                <span className={`font-semibold ${colorForSigned((f1h ?? 0) * 100)}`}>
+                <span className="text-[10px] text-[#737373]">Fund/h:</span>
+                <span className={`font-semibold ${isNeutralFunding(f1h) ? "text-[#737373]" : colorForSigned(f1h)}`}>
                   {f1h !== null ? formatFundingPerHour(f1h) : "—"}
                 </span>
-                <span className="text-zinc-600">/</span>
-                <span className="font-sans text-[10px] text-zinc-500">Basis:</span>
+                <span className="text-[#525252]">/</span>
+                <span className="text-[10px] text-[#737373]">Basis:</span>
                 <span className={`font-semibold ${colorForSigned(selectedRow.basisPct)}`}>
                   {selectedRow.basisPct !== null && selectedRow.basisPct !== undefined
                     ? `${selectedRow.basisPct >= 0 ? "+" : ""}${selectedRow.basisPct.toFixed(2)}%`
@@ -3519,15 +3585,17 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                 </span>
               </div>
 
-              <div className="h-3 w-px bg-zinc-800" />
+              <div className="h-3 w-px bg-[#1a1a1a]" />
 
               <div className="flex items-center gap-1.5">
-                <span className="font-sans text-[10px] text-zinc-500">24h Vol:</span>
-                <span className="font-semibold text-zinc-200">${formatNumber(selectedRow.volume["1d"])}</span>
+                <span className="text-[10px] text-[#737373]">24h Vol:</span>
+                <span className="font-semibold text-[#e5e5e5]">${formatNumber(selectedRow.volume["1d"])}</span>
                 {selectedRow.rvol !== null && (
                   <span
-                    className={`rounded px-1 py-0.2 text-[10px] font-bold ${
-                      selectedRow.rvol >= 2 ? "bg-amber-500/20 text-amber-300" : "bg-cyan-500/15 text-cyan-300"
+                    className={`rounded border px-1 py-0.5 text-[10px] font-bold ${
+                      selectedRow.rvol >= 2
+                        ? "border-[#f59e0b]/35 bg-[#f59e0b]/15 text-[#f59e0b]"
+                        : "border-[#242424] bg-[#141414] text-[#a3a3a3]"
                     }`}
                   >
                     {selectedRow.rvol.toFixed(2)}x RVOL
@@ -3535,24 +3603,24 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                 )}
               </div>
 
-              <div className="h-3 w-px bg-zinc-800" />
+              <div className="h-3 w-px bg-[#1a1a1a]" />
 
               <div className="flex items-center gap-1.5">
-                <span className="font-sans text-[10px] text-zinc-500">15m:</span>
+                <span className="text-[10px] text-[#737373]">15m:</span>
                 <span className={`font-semibold ${colorForSigned(chg15m)}`}>{formatPercent(chg15m)}</span>
               </div>
 
-              <div className="h-3 w-px bg-zinc-800" />
+              <div className="h-3 w-px bg-[#1a1a1a]" />
 
               <div className="flex items-center gap-1.5">
-                <span className="font-sans text-[10px] text-zinc-500">24h Range:</span>
-                <div className="h-1.5 w-14 overflow-hidden rounded-full bg-zinc-800">
+                <span className="text-[10px] text-[#737373]">24h Range:</span>
+                <div className="h-1.5 w-14 overflow-hidden rounded-full bg-[#1a1a1a]">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-rose-500 via-amber-400 to-emerald-400"
+                    className="h-full rounded-full bg-gradient-to-r from-[#ff4466] via-[#f59e0b] to-[#00ff88]"
                     style={{ width: `${Math.max(4, Math.min(100, selectedRow.rangePos24h ?? 50))}%` }}
                   />
                 </div>
-                <span className="text-[10px] font-semibold text-zinc-200">
+                <span className="text-[10px] font-semibold text-[#e5e5e5]">
                   {selectedRow.rangePos24h !== null && selectedRow.rangePos24h !== undefined
                     ? `${selectedRow.rangePos24h.toFixed(0)}%`
                     : "—"}
@@ -3564,7 +3632,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
 
         {/* Chart Canvas: Live % Crosshair Chart (Default) or Classic TradingView Embed */}
         <div
-          className={`${chartHeightClass} w-full bg-[#07090e] transition-all`}
+          className={`${chartHeightClass} w-full bg-[#0a0a0a] transition-all`}
           style={dropdownChartHeightPx ? { height: `${dropdownChartHeightPx}px` } : undefined}
         >
           {chartEngine === "pro" ? (
@@ -3592,24 +3660,31 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
 
         {/* Collapsible Multi-Timeframe Horizon Matrix for Selected Coin */}
         {selectedRow && (
-          <div className="border-t border-[#191d28] bg-[#0a0c12]">
-            <div className="flex items-center justify-between px-3 py-1.5 text-[10px] text-zinc-400">
+          <div className="border-t border-[#1a1a1a] bg-[#0f0f0f]">
+            <div className="flex items-center justify-between px-3 py-1.5 text-[10px] text-[#a3a3a3]">
               <button
                 type="button"
                 onClick={() => setShowChartMatrix((v) => !v)}
-                className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-zinc-300 hover:text-cyan-300"
+                className="flex items-center gap-1.5 font-semibold uppercase tracking-wider text-[#e5e5e5] transition-colors hover:text-white"
               >
-                <span>{showChartMatrix ? "▼" : "▲"}</span>
+                {showChartMatrix ? (
+                  <ChevronDownIcon className="h-3 w-3 text-[#737373]" />
+                ) : (
+                  <ChevronUpIcon className="h-3 w-3 text-[#737373]" />
+                )}
                 <span>Multi-Timeframe Orderflow Matrix ({dispSym})</span>
-                <span className="font-normal text-zinc-500">
+                <span className="font-normal normal-case text-[#737373]">
                   {showChartMatrix ? "(Click to collapse & expand chart)" : "(Click to expand 5m–1d metrics)"}
                 </span>
               </button>
               {selectedRow.sectors && selectedRow.sectors.length > 0 && (
                 <div className="flex gap-1">
                   {selectedRow.sectors.slice(0, 4).map((sec) => (
-                    <span key={sec} className="rounded bg-zinc-800/90 px-1.5 py-0.5 text-[9px] uppercase text-zinc-400">
-                      {sec}
+                    <span
+                      key={sec}
+                      className="rounded border border-[#242424] bg-[#141414] px-1.5 py-0.5 text-[9.5px] font-medium text-[#a3a3a3]"
+                    >
+                      {formatSectorLabel(sec)}
                     </span>
                   ))}
                 </div>
@@ -3617,21 +3692,21 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
             </div>
 
             {showChartMatrix && (
-              <div className="overflow-x-auto border-t border-zinc-800/70 px-2 pb-2 pt-1">
-                <table className="w-full font-mono text-[11px] tabular-nums">
+              <div className="terminal-scrollbar overflow-x-auto border-t border-[#1a1a1a] px-2 pb-2 pt-1">
+                <table className="w-full text-[11px] tabular-nums">
                   <thead>
-                    <tr className="border-b border-zinc-800/80 text-right font-sans text-[10px] text-zinc-500">
+                    <tr className="border-b border-[#1a1a1a] text-right text-[10px] text-[#737373]">
                       <th className="py-1 text-left font-semibold uppercase">Metric</th>
                       {TIMEFRAMES.map((tf) => (
-                        <th key={tf} className="px-1.5 py-1 font-semibold uppercase text-zinc-400">
+                        <th key={tf} className="px-1.5 py-1 font-semibold uppercase text-[#a3a3a3]">
                           {tf}
                         </th>
                       ))}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-zinc-900/60">
+                  <tbody className="divide-y divide-[#1a1a1a]">
                     <tr>
-                      <td className="py-1 text-left font-sans text-zinc-400">Chg %</td>
+                      <td className="py-1 text-left text-[#a3a3a3]">Chg %</td>
                       {TIMEFRAMES.map((tf) => {
                         const v = selectedRow.changePct[tf];
                         const k = `changePct:${tf}`;
@@ -3640,8 +3715,8 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                             key={tf}
                             onClick={() => handleSort(k)}
                             title={`Click to sort table by Chg % ${tf} (${sortBy === k && sortDir === "desc" ? "Ascending" : "Descending"})`}
-                            className={`cursor-pointer px-1.5 py-1 text-right font-medium hover:bg-zinc-800/60 ${colorForSigned(v)} ${heatBgForPct(v)} ${
-                              sortBy === k ? "underline decoration-cyan-400" : ""
+                            className={`cursor-pointer px-1.5 py-1 text-right font-medium hover:bg-[#171717] ${colorForSigned(v)} ${heatBgForPct(v)} ${
+                              sortBy === k ? "underline decoration-[#e5e5e5]" : ""
                             }`}
                           >
                             {formatPercent(v)}
@@ -3650,7 +3725,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                       })}
                     </tr>
                     <tr>
-                      <td className="py-1 text-left font-sans text-zinc-400">OI Chg %</td>
+                      <td className="py-1 text-left text-[#a3a3a3]">OI Chg %</td>
                       {TIMEFRAMES.map((tf) => {
                         const v = selectedRow.oiChangePct[tf];
                         const k = `oiChangePct:${tf}`;
@@ -3659,8 +3734,8 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                             key={tf}
                             onClick={() => handleSort(k)}
                             title={`Click to sort table by OI Chg % ${tf} (${sortBy === k && sortDir === "desc" ? "Ascending" : "Descending"})`}
-                            className={`cursor-pointer px-1.5 py-1 text-right font-medium hover:bg-zinc-800/60 ${colorForSigned(v)} ${heatBgForPct(v)} ${
-                              sortBy === k ? "underline decoration-cyan-400" : ""
+                            className={`cursor-pointer px-1.5 py-1 text-right font-medium hover:bg-[#171717] ${colorForSigned(v)} ${heatBgForPct(v)} ${
+                              sortBy === k ? "underline decoration-[#e5e5e5]" : ""
                             }`}
                           >
                             {formatPercent(v)}
@@ -3669,7 +3744,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                       })}
                     </tr>
                     <tr>
-                      <td className="py-1 text-left font-sans text-zinc-400">VDelta $</td>
+                      <td className="py-1 text-left text-[#a3a3a3]">VDelta $</td>
                       {TIMEFRAMES.map((tf) => {
                         const v = selectedRow.cvd[tf];
                         const k = `cvd:${tf}`;
@@ -3678,8 +3753,8 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                             key={tf}
                             onClick={() => handleSort(k)}
                             title={`Click to sort table by VDelta $ ${tf} (${sortBy === k && sortDir === "desc" ? "Ascending" : "Descending"})`}
-                            className={`cursor-pointer px-1.5 py-1 text-right hover:bg-zinc-800/60 ${colorForSigned(v)} ${
-                              sortBy === k ? "underline decoration-cyan-400" : ""
+                            className={`cursor-pointer px-1.5 py-1 text-right hover:bg-[#171717] ${colorForSigned(v)} ${
+                              sortBy === k ? "underline decoration-[#e5e5e5]" : ""
                             }`}
                           >
                             {v === null ? "-" : `${v >= 0 ? "+" : ""}$${formatNumber(v, 1)}`}
@@ -3688,7 +3763,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                       })}
                     </tr>
                     <tr>
-                      <td className="py-1 text-left font-sans text-zinc-400">Vol $</td>
+                      <td className="py-1 text-left text-[#a3a3a3]">Vol $</td>
                       {TIMEFRAMES.map((tf) => {
                         const v = selectedRow.volume[tf];
                         const k = `volume:${tf}`;
@@ -3697,8 +3772,8 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                             key={tf}
                             onClick={() => handleSort(k)}
                             title={`Click to sort table by Vol $ ${tf} (${sortBy === k && sortDir === "desc" ? "Ascending" : "Descending"})`}
-                            className={`cursor-pointer px-1.5 py-1 text-right text-zinc-300 hover:bg-zinc-800/60 ${
-                              sortBy === k ? "underline decoration-cyan-400" : ""
+                            className={`cursor-pointer px-1.5 py-1 text-right text-[#e5e5e5] hover:bg-[#171717] ${
+                              sortBy === k ? "underline decoration-[#e5e5e5]" : ""
                             }`}
                           >
                             {v === null ? "-" : `$${formatNumber(v, 1)}`}
@@ -3707,7 +3782,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                       })}
                     </tr>
                     <tr>
-                      <td className="py-1 text-left font-sans text-zinc-400">Volatility</td>
+                      <td className="py-1 text-left text-[#a3a3a3]">Volatility</td>
                       {TIMEFRAMES.map((tf) => {
                         const v = selectedRow.volatility[tf];
                         const k = `volatility:${tf}`;
@@ -3716,8 +3791,8 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                             key={tf}
                             onClick={() => handleSort(k)}
                             title={`Click to sort table by Volatility ${tf} (${sortBy === k && sortDir === "desc" ? "Ascending" : "Descending"})`}
-                            className={`cursor-pointer px-1.5 py-1 text-right text-zinc-400 hover:bg-zinc-800/60 ${
-                              sortBy === k ? "underline decoration-cyan-400" : ""
+                            className={`cursor-pointer px-1.5 py-1 text-right text-[#a3a3a3] hover:bg-[#171717] ${
+                              sortBy === k ? "underline decoration-[#e5e5e5]" : ""
                             }`}
                           >
                             {v === null ? "-" : v < 0.1 && v > 0 ? `${v.toFixed(3)}%` : `${v.toFixed(2)}%`}
@@ -3735,98 +3810,98 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
     );
   };
 
+  const wsStatusLabel = wsConnected ? "Connected" : wsEnabled ? "Reconnecting" : "Paused";
+  const wsDiagnosticTitle = [
+    `WebSocket: ${wsStatusLabel} (${EXCHANGE_LABEL[exchange]})`,
+    `Active/Total Pairs: ${rows.length} / ${data?.totalContracts ?? data?.rows.length ?? 0}`,
+    `Multi-TF Enriched: ${data?.klineSymbolsCount ?? 0}`,
+    `Live Patched Tickers: ${Object.keys(livePatches).length}`,
+    `Reconnects: ${wsReconnects}`,
+    `Last Sync: ${mounted && data ? new Date(data.asOf).toLocaleTimeString() : "--:--:--"}`,
+    `Click to ${wsEnabled ? "pause" : "resume"} real-time stream`,
+  ].join(" | ");
+
   return (
-    <div className="min-h-screen w-full max-w-[100vw] overflow-x-hidden bg-[#07080c] text-zinc-200">
-      <div className="w-full max-w-full px-2.5 py-2 sm:px-3.5">
+    <div className="flex min-h-dvh w-full max-w-[100vw] flex-col overflow-x-clip bg-[#0a0a0a] text-[#e5e5e5] xl:h-dvh xl:overflow-hidden">
+      <div className="flex min-h-0 w-full max-w-full flex-1 flex-col px-2 py-1 sm:px-3">
         {/* Top Terminal Bar */}
-        <header className="sticky top-0 z-40 rounded-xl border border-[#1a2030] bg-gradient-to-b from-[#0e111a]/98 to-[#0a0c12]/98 px-3 py-2 shadow-[0_8px_30px_rgba(0,0,0,0.55)] backdrop-blur-md">
+        <header className="relative z-40 shrink-0 rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] px-2.5 py-1 md:sticky md:top-0">
           {/* TIER 1: Brand & Live Status (Left) | Exchange Switcher (Center) | Navigation & Chart Dock (Right) */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            {/* Brand + Status + Telemetry */}
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#232a3d] bg-[#111522] shadow-inner">
-                <ExchangeBadgeIcon exchange={exchange} size="md" />
+          <div className="flex flex-wrap items-center justify-between gap-1.5 xl:flex-nowrap">
+            {/* Brand + Status + Telemetry (single inline strip) */}
+            <div className="flex min-w-0 shrink-0 flex-nowrap items-center gap-1.5">
+              <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-[#242424] bg-[#141414]">
+                <ExchangeBadgeIcon exchange={exchange} size="sm" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-[15px] font-bold tracking-tight text-zinc-100">
-                    {EXCHANGE_LABEL[exchange]} <span className="font-semibold text-zinc-400">Screener</span>
-                  </h1>
-                  <button
-                    onClick={() => setWsEnabled((v) => !v)}
-                    className={`inline-flex h-5 items-center gap-1.5 rounded-full border px-2 text-[10px] font-semibold tracking-wide transition-colors ${
-                      wsConnected
-                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300 shadow-[0_0_10px_rgba(16,185,129,0.15)]"
-                        : "border-zinc-700/80 bg-zinc-800/60 text-zinc-400"
-                    }`}
-                    title={`Toggle real-time ${EXCHANGE_LABEL[exchange]} WebSocket stream`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        wsConnected ? "animate-pulse bg-emerald-400" : "bg-zinc-500"
-                      }`}
-                    />
-                    {wsConnected ? "WS LIVE" : wsEnabled ? "CONNECTING" : "PAUSED"}
-                  </button>
-                  <button
-                    onClick={() => void fetchScreenerData(selectedSymbol ? [selectedSymbol] : [])}
-                    disabled={refreshing}
-                    className="inline-flex h-5 items-center gap-1 rounded-full border border-[#232a3b] bg-[#121622] px-2 text-[10px] font-medium text-zinc-300 transition-colors hover:border-zinc-600 hover:text-white disabled:opacity-50"
-                    title="Force refresh kline & ticker metrics"
-                  >
-                    <span className={refreshing ? "animate-spin" : ""}>↻</span>
-                    <span>{refreshing ? "Syncing" : "Sync"}</span>
-                  </button>
-                </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-zinc-500">
-                  <span>
-                    <strong className="font-semibold text-zinc-300">{rows.length}</strong>
-                    <span className="text-zinc-600">/</span>
-                    {data?.totalContracts ?? data?.rows.length ?? 0} pairs
+              <h1 className="whitespace-nowrap text-[13px] font-bold tracking-tight text-[#e5e5e5]">
+                {EXCHANGE_LABEL[exchange]} <span className="font-medium text-[#737373]">Screener</span>
+              </h1>
+              <button
+                type="button"
+                onClick={() => setWsEnabled((v) => !v)}
+                className={`inline-flex h-5 shrink-0 items-center gap-1 rounded-full border px-1.5 text-[9.5px] font-semibold tracking-wide transition-colors ${
+                  wsConnected
+                    ? "border-[#00ff88]/35 bg-[#00ff88]/10 text-[#3ee0a1]"
+                    : "border-[#242424] bg-[#141414] text-[#737373] hover:text-[#a3a3a3]"
+                }`}
+                title={wsDiagnosticTitle}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    wsConnected ? "animate-pulse bg-[#00ff88]" : "bg-[#737373]"
+                  }`}
+                />
+                {wsConnected ? "WS LIVE" : wsEnabled ? "CONNECTING" : "PAUSED"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void fetchScreenerData(selectedSymbol ? [selectedSymbol] : [])}
+                disabled={refreshing}
+                className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full border border-[#242424] bg-[#141414] px-1.5 text-[9.5px] font-medium text-[#a3a3a3] transition-colors hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5] disabled:opacity-50"
+                title="Force refresh kline & ticker metrics"
+              >
+                <RefreshIcon className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
+                <span>{refreshing ? "Syncing" : "Sync"}</span>
+              </button>
+              <div className="hidden items-center gap-1 border-l border-[#1a1a1a] pl-1.5 text-[10px] text-[#737373] sm:flex">
+                <span className="whitespace-nowrap">
+                  <strong className="font-semibold text-[#e5e5e5] tabular-nums">{rows.length}</strong>
+                  <span className="text-[#525252]">/</span>
+                  <span className="tabular-nums">{data?.totalContracts ?? data?.rows.length ?? 0}</span>
+                  <span className="hidden 2xl:inline"> pairs</span>
+                </span>
+                <span className="hidden 2xl:inline text-[#383838]">•</span>
+                <span className="hidden 2xl:inline tabular-nums">{data?.klineSymbolsCount ?? 0} multi-TF</span>
+                {data?.oiHistoryMinutes ? (
+                  <>
+                    <span className="hidden 2xl:inline text-[#383838]">•</span>
+                    <span className="hidden 2xl:inline tabular-nums">OI {data.oiHistoryMinutes}m</span>
+                  </>
+                ) : null}
+                <span className="hidden xl:inline text-[#383838]">•</span>
+                <span className="hidden xl:inline text-[10px] text-[#a3a3a3] tabular-nums">
+                  {mounted && data ? new Date(data.asOf).toLocaleTimeString() : "--:--:--"}
+                </span>
+                {quality === "fast" && (
+                  <span className="rounded border border-[#242424] bg-[#141414] px-1 py-px text-[9px] font-medium text-[#a3a3a3]">
+                    enriching...
                   </span>
-                  <span className="text-zinc-700">•</span>
-                  <span>{data?.klineSymbolsCount ?? 0} multi-TF</span>
-                  {data?.oiHistoryMinutes ? (
-                    <>
-                      <span className="text-zinc-700">•</span>
-                      <span>OI {data.oiHistoryMinutes}m</span>
-                    </>
-                  ) : null}
-                  <span className="text-zinc-700">•</span>
-                  <span className="font-mono text-[10px] text-zinc-400">
-                    {mounted && data ? new Date(data.asOf).toLocaleTimeString() : "--:--:--"}
-                  </span>
-                  {quality === "fast" && (
-                    <span className="rounded bg-cyan-500/10 px-1.5 py-px text-[9.5px] font-medium text-cyan-300">
-                      enriching...
-                    </span>
-                  )}
-                </div>
+                )}
               </div>
             </div>
 
             {/* Center: Orion Exchange Switcher */}
-            <div className="flex items-center gap-1 rounded-xl border border-[#22283a] bg-[#07090e] p-1 shadow-[inset_0_1px_3px_rgba(0,0,0,0.7)]">
+            <div className="scrollbar-none flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md border border-[#1a1a1a] bg-[#0a0a0a] p-0.5">
               {(["mexc", "bybit", "gate", "binance", "hyperliquid"] as ExchangeId[]).map((ex) => {
                 const isActive = exchange === ex;
-                const activeStyle =
-                  ex === "mexc"
-                    ? "border-[#2998ff]/50 bg-gradient-to-b from-[#162542] to-[#0e172a] text-white shadow-[0_0_12px_rgba(41,152,255,0.25)]"
-                    : ex === "bybit"
-                      ? "border-[#f7a600]/50 bg-gradient-to-b from-[#2b2110] to-[#17120a] text-white shadow-[0_0_12px_rgba(247,166,0,0.2)]"
-                      : ex === "gate"
-                        ? "border-[#2354e6]/55 bg-gradient-to-b from-[#122247] to-[#0a1329] text-white shadow-[0_0_12px_rgba(35,84,230,0.28)]"
-                        : ex === "binance"
-                          ? "border-[#f0b90b]/50 bg-gradient-to-b from-[#29220e] to-[#171308] text-white shadow-[0_0_12px_rgba(240,185,11,0.2)]"
-                          : "border-[#50e3c2]/50 bg-gradient-to-b from-[#0e2b25] to-[#081916] text-white shadow-[0_0_12px_rgba(80,227,194,0.22)]";
                 return (
                   <Link
                     key={ex}
                     href={exchangePath(ex)}
-                    className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold tracking-tight transition-all ${
+                    className={`inline-flex h-[22px] shrink-0 items-center gap-1 rounded border px-1.5 text-[10.5px] font-semibold tracking-tight transition-colors ${
                       isActive
-                        ? activeStyle
-                        : "border-transparent text-zinc-400 hover:bg-[#111520] hover:text-zinc-100"
+                        ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                        : "border-transparent text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]"
                     }`}
                   >
                     <ExchangeBadgeIcon exchange={ex} />
@@ -3837,37 +3912,39 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
             </div>
 
             {/* Right: Grouped Page Views + Chart Layout Switcher */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <nav className="flex items-center gap-0.5 rounded-lg border border-[#1e2434] bg-[#07090e] p-0.5 text-[11px]">
+            <div className="scrollbar-none flex max-w-full items-center gap-1 overflow-x-auto">
+              <nav className="flex shrink-0 items-center gap-0.5 rounded-md border border-[#1a1a1a] bg-[#0a0a0a] p-0.5 text-[10.5px]">
                 <Link
                   href="/screener/performers"
-                  className="inline-flex h-6 items-center rounded-md px-2 font-medium text-zinc-300 transition-colors hover:bg-[#141926] hover:text-white"
+                  className="inline-flex h-[22px] items-center rounded px-1.5 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
                 >
                   Performers
                 </Link>
                 <Link
                   href={exchangeSpaghettiPath(exchange, "price")}
-                  className="inline-flex h-6 items-center rounded-md px-2 font-medium text-zinc-300 transition-colors hover:bg-[#141926] hover:text-white"
+                  className="inline-flex h-[22px] items-center rounded px-1.5 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
                 >
                   Price Spag
                 </Link>
                 <Link
                   href={exchangeSpaghettiPath(exchange, "volume")}
-                  className="inline-flex h-6 items-center rounded-md px-2 font-medium text-zinc-300 transition-colors hover:bg-[#141926] hover:text-white"
+                  className="inline-flex h-[22px] items-center rounded px-1.5 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
                 >
                   Vol Spag
                 </Link>
                 <Link
                   href="/screener/watchlist"
-                  className="inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium text-zinc-300 transition-colors hover:bg-[#141926] hover:text-amber-300"
+                  className="inline-flex h-[22px] items-center gap-1 rounded px-1.5 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
                 >
-                  <span className="text-amber-400">★</span>
+                  <StarIcon filled className="h-3 w-3 text-[#f59e0b]" />
                   <span>Watchlist</span>
-                  <span className="rounded bg-zinc-800 px-1 text-[10px] text-zinc-400">{watchlistKeys.size}</span>
+                  <span className="rounded bg-[#171717] px-1 text-[9.5px] text-[#a3a3a3] tabular-nums">
+                    {watchlistKeys.size}
+                  </span>
                 </Link>
                 <Link
                   href="/screener/journal"
-                  className="inline-flex h-6 items-center rounded-md px-2 font-medium text-zinc-300 transition-colors hover:bg-[#141926] hover:text-white"
+                  className="inline-flex h-[22px] items-center rounded px-1.5 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
                 >
                   Journal
                 </Link>
@@ -3875,17 +3952,17 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
 
               {/* Layout Dock Switcher */}
               <div
-                className="flex items-center rounded-lg border border-[#1e2434] bg-[#07090e] p-0.5"
+                className="flex shrink-0 items-center rounded-md border border-[#1a1a1a] bg-[#0a0a0a] p-0.5"
                 title="Choose how clicking a ticker opens the chart"
               >
-                <span className="px-1.5 text-[9.5px] font-bold uppercase tracking-wider text-zinc-500">Chart</span>
+                <span className="hidden 2xl:inline px-1 text-[9.5px] font-bold uppercase tracking-wider text-[#737373]">Chart</span>
                 {(
                   [
-                    { id: "dropdown", label: "▾ Dropdown", tip: "Open chart inline as a dropdown directly under the clicked ticker row" },
-                    { id: "top", label: "⬒ Top", tip: "Open chart in a full-width collapsible drawer above the table" },
-                    { id: "right", label: "◨ Sidebar", tip: "Open chart in a right-hand split sidebar" },
-                    { id: "hidden", label: "✕ Off", tip: "Close chart and keep table only" },
-                  ] as { id: DockMode; label: string; tip: string }[]
+                    { id: "dropdown", label: "Dropdown", Icon: DockDownIcon, tip: "Open chart inline as a dropdown directly under the clicked ticker row" },
+                    { id: "top", label: "Top", Icon: DockTopIcon, tip: "Open chart in a full-width collapsible drawer above the table" },
+                    { id: "right", label: "Sidebar", Icon: DockSideIcon, tip: "Open chart in a right-hand split sidebar" },
+                    { id: "hidden", label: "Off", Icon: CloseIcon, tip: "Close chart and keep table only" },
+                  ] as const
                 ).map((m) => (
                   <button
                     key={m.id}
@@ -3897,13 +3974,14 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                       }
                       setDockMode(m.id);
                     }}
-                    className={`h-6 rounded-md px-2 text-[11px] font-medium transition-all ${
+                    className={`inline-flex h-[22px] items-center gap-1 rounded px-1.5 text-[10.5px] font-medium transition-colors ${
                       dockMode === m.id
-                        ? "border border-cyan-500/40 bg-cyan-500/15 text-cyan-200 shadow-[0_0_8px_rgba(6,182,212,0.15)]"
-                        : "border border-transparent text-zinc-500 hover:text-zinc-200"
+                        ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                        : "border border-transparent text-[#737373] hover:text-[#e5e5e5]"
                     }`}
                   >
-                    {m.label}
+                    <m.Icon className="h-3 w-3" />
+                    <span>{m.label}</span>
                   </button>
                 ))}
               </div>
@@ -3912,58 +3990,73 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                 <button
                   type="button"
                   onClick={() => setSelectedSymbol(null)}
-                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-500/50 bg-rose-500/15 px-2.5 text-[11px] font-semibold text-rose-200 shadow-[0_0_10px_rgba(244,63,94,0.2)] hover:bg-rose-500/30"
+                  className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md border border-[#ff6b81]/40 bg-[#ff6b81]/10 px-1.5 text-[10.5px] font-semibold text-[#ff6b81] transition-colors hover:bg-[#ff6b81]/20"
                   title="Close open chart (Esc)"
                 >
-                  <span>✕ {toDisplaySymbol(exchange, selectedSymbol)}</span>
+                  <CloseIcon className="h-3 w-3" />
+                  <span>{toDisplaySymbol(exchange, selectedSymbol)}</span>
                 </button>
               )}
             </div>
           </div>
 
           {/* TIER 2: Search, Exclusions & Asset/Watch Filters (Left) | Sort, Scope, Filters, Columns & Alerts (Right) */}
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#181d2a] pt-2">
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-1 border-t border-[#1a1a1a] pt-1 xl:flex-nowrap">
             {/* Left: Unified Search Capsule + Asset/Watchlist Toggles */}
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="scrollbar-none flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto md:flex-wrap xl:flex-nowrap">
               {/* Unified Search & Exclude Bar */}
-              <div className="flex h-7 items-center rounded-lg border border-[#202637] bg-[#07090e] px-2 focus-within:border-cyan-500/60">
-                <svg className="mr-1.5 h-3.5 w-3.5 shrink-0 text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <circle cx="11" cy="11" r="8" />
-                  <path d="m21 21-4.3-4.3" />
-                </svg>
+              <div className="flex h-6 shrink-0 items-center rounded-md border border-[#242424] bg-[#0a0a0a] px-1.5 focus-within:border-[#383838]">
+                <SearchIcon className="mr-1 h-3.5 w-3.5 text-[#737373]" />
                 <div className="relative flex items-center">
                   <input
+                    ref={searchInputRef}
+                    id="screener-search"
+                    name="symbolSearch"
+                    aria-label="Search symbols"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search symbols..."
-                    className="w-32 bg-transparent text-xs text-zinc-100 outline-none placeholder:text-zinc-500 sm:w-36"
+                    className="w-24 bg-transparent text-xs text-[#e5e5e5] outline-none placeholder:text-[#737373]"
                   />
+                  {!query && (
+                    <kbd className="ml-1 hidden rounded border border-[#242424] bg-[#141414] px-1 font-mono text-[9.5px] text-[#737373] 2xl:inline-block">
+                      /
+                    </kbd>
+                  )}
                   {query && (
                     <button
+                      type="button"
                       onClick={() => setQuery("")}
-                      className="ml-1 text-xs text-zinc-500 hover:text-zinc-200"
+                      className="ml-1 text-[#737373] hover:text-[#e5e5e5]"
                       title="Clear search"
+                      aria-label="Clear search"
                     >
-                      ×
+                      <CloseIcon className="h-3 w-3" />
                     </button>
                   )}
                 </div>
-                <span className="mx-2 h-3.5 w-px bg-[#1e2434]" />
-                <span className="mr-1 text-[10px] font-medium text-zinc-500">Hide:</span>
+                <span className="mx-1 h-3 w-px bg-[#1a1a1a]" />
+                <span className="mr-1 text-[10px] font-medium text-[#737373]">Hide:</span>
                 <input
+                  id="screener-hide-symbols"
+                  name="hideSymbols"
+                  aria-label="Hide symbols"
                   value={excludedSymbolsInput}
                   onChange={(e) => setExcludedSymbolsInput(e.target.value)}
                   placeholder="BTC,ETH"
-                  className="w-20 bg-transparent text-xs text-zinc-200 outline-none placeholder:text-zinc-600"
+                  className="w-12 bg-transparent text-xs text-[#e5e5e5] outline-none placeholder:text-[#525252]"
                   title="Comma-separated symbols to hide"
                 />
-                <span className="mx-2 h-3.5 w-px bg-[#1e2434]" />
-                <span className="mr-1 text-[10px] font-medium text-zinc-500">Excl:</span>
+                <span className="mx-1 h-3 w-px bg-[#1a1a1a]" />
+                <span className="mr-1 text-[10px] font-medium text-[#737373]">Excl:</span>
                 <input
+                  id="screener-exclude-keywords"
+                  name="excludeKeywords"
+                  aria-label="Exclude symbol substrings"
                   value={excludedKeywordsInput}
                   onChange={(e) => setExcludedKeywordsInput(e.target.value)}
                   placeholder="1000"
-                  className="w-14 bg-transparent text-xs text-zinc-200 outline-none placeholder:text-zinc-600"
+                  className="w-10 bg-transparent text-xs text-[#e5e5e5] outline-none placeholder:text-[#525252]"
                   title="Exclude symbols matching substring"
                 />
               </div>
@@ -3973,15 +4066,16 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                 <button
                   type="button"
                   onClick={() => setHideUsStocks((v) => !v)}
-                  className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-all ${
+                  className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10.5px] font-medium transition-colors ${
                     hideUsStocks
-                      ? "border-rose-400/70 bg-rose-500/15 text-rose-200 shadow-[0_0_8px_rgba(244,63,94,0.15)]"
-                      : "border-[#202637] bg-[#101420] text-zinc-300 hover:border-rose-400/50 hover:text-rose-200"
+                      ? "border-[#ff6b81]/40 bg-[#ff6b81]/10 text-[#ff6b81]"
+                      : "border-[#242424] bg-[#141414] text-[#a3a3a3] hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5]"
                   }`}
                   title="Turn OFF US Stocks, Stock Indices & ETFs from the screener"
                 >
-                  <span>{hideUsStocks ? "🚫 US Stocks: OFF" : "🇺🇸 Hide US Stocks"}</span>
-                  <span className="text-[10px] opacity-70">({usStockCount})</span>
+                  {hideUsStocks ? <BanIcon className="h-3 w-3" /> : <GlobeIcon className="h-3 w-3" />}
+                  <span>{hideUsStocks ? "US Stocks: OFF" : "Hide US Stocks"}</span>
+                  <span className="text-[9.5px] opacity-70 tabular-nums">({usStockCount})</span>
                 </button>
               )}
 
@@ -3995,43 +4089,44 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                       return next;
                     });
                   }}
-                  className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-all ${
+                  className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10.5px] font-medium transition-colors ${
                     hideAllTradFi
-                      ? "border-emerald-400/70 bg-emerald-500/15 text-emerald-200 shadow-[0_0_8px_rgba(16,185,129,0.15)]"
-                      : "border-[#202637] bg-[#101420] text-zinc-300 hover:border-emerald-400/50 hover:text-emerald-200"
+                      ? "border-[#3ee0a1]/40 bg-[#3ee0a1]/10 text-[#3ee0a1]"
+                      : "border-[#242424] bg-[#141414] text-[#a3a3a3] hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5]"
                   }`}
                   title="Pure Crypto Only — Turn OFF all Stocks, Indices, ETFs, Forex, Commodities & Metals"
                 >
-                  <span>{hideAllTradFi ? "⚡ Pure Crypto Only" : "🚫 Hide All TradFi"}</span>
-                  <span className="text-[10px] opacity-70">({tradFiCount})</span>
+                  {hideAllTradFi ? <BoltIcon className="h-3 w-3" /> : <BanIcon className="h-3 w-3" />}
+                  <span>{hideAllTradFi ? "Pure Crypto" : "Hide TradFi"}</span>
+                  <span className="text-[9.5px] opacity-70 tabular-nums">({tradFiCount})</span>
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={() => setWatchOnly((v) => !v)}
-                className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-all ${
+                className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10.5px] font-medium transition-colors ${
                   watchOnly
-                    ? "border-amber-400/70 bg-amber-500/15 text-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.15)]"
-                    : "border-[#202637] bg-[#101420] text-zinc-300 hover:border-amber-400/50 hover:text-amber-200"
+                    ? "border-[#f59e0b]/45 bg-[#f59e0b]/15 text-[#f59e0b]"
+                    : "border-[#242424] bg-[#141414] text-[#a3a3a3] hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5]"
                 }`}
                 title="Show only your starred / watched contracts"
               >
-                <span className="text-amber-400">★</span>
+                <StarIcon filled={watchOnly} className={`h-3 w-3 ${watchOnly ? "text-[#f59e0b]" : "text-[#a3a3a3]"}`} />
                 <span>Watch Only</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setPinWatchedFirst((v) => !v)}
-                className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-semibold transition-all ${
+                className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10.5px] font-medium transition-colors ${
                   pinWatchedFirst
-                    ? "border-amber-400/70 bg-amber-500/15 text-amber-200 shadow-[0_0_8px_rgba(251,191,36,0.15)]"
-                    : "border-[#202637] bg-[#101420] text-zinc-300 hover:border-amber-400/50 hover:text-amber-200"
+                    ? "border-[#f59e0b]/45 bg-[#f59e0b]/15 text-[#f59e0b]"
+                    : "border-[#242424] bg-[#141414] text-[#a3a3a3] hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5]"
                 }`}
                 title="Pin starred / watched contracts to the top of the table while keeping active sort order"
               >
-                <span>📌</span>
+                <PinIcon filled={pinWatchedFirst} className="h-3 w-3" />
                 <span>Pin Starred</span>
               </button>
 
@@ -4039,16 +4134,17 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                 <button
                   type="button"
                   onClick={() => setShowCategoryBar((v) => !v)}
-                  className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2.5 text-[11px] font-medium transition-colors ${
+                  className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10.5px] font-medium transition-colors ${
                     showCategoryBar || excludedSectors.size > 0 || selectedSector !== "all"
-                      ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200"
-                      : "border-[#202637] bg-[#101420] text-zinc-400 hover:text-zinc-200"
+                      ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                      : "border-[#242424] bg-[#141414] text-[#a3a3a3] hover:border-[#383838] hover:text-[#e5e5e5]"
                   }`}
                   title="Show or hide the Categories / Sectors filter bar"
                 >
-                  <span>🏷️ Categories</span>
+                  <TagIcon className="h-3 w-3" />
+                  <span>Categories</span>
                   {excludedSectors.size > 0 && (
-                    <span className="rounded bg-rose-500/30 px-1 text-[10px] font-bold text-rose-200">
+                    <span className="rounded bg-[#ff6b81]/20 px-1 text-[9.5px] font-bold text-[#ff6b81] tabular-nums">
                       -{excludedSectors.size}
                     </span>
                   )}
@@ -4057,28 +4153,33 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
 
               {activeFilterCount > 0 && (
                 <button
+                  type="button"
                   onClick={clearAllFilters}
-                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/25"
+                  className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-[#ff6b81]/35 bg-[#ff6b81]/10 px-1.5 text-[10.5px] font-semibold text-[#ff6b81] transition-colors hover:bg-[#ff6b81]/20"
                 >
-                  <span>↺ Reset ({activeFilterCount})</span>
+                  <RefreshIcon className="h-3 w-3" />
+                  <span>Reset ({activeFilterCount})</span>
                 </button>
               )}
             </div>
 
             {/* Right: Sort, Scope, Filters, Columns, Alerts */}
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="scrollbar-none flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto md:flex-wrap xl:flex-nowrap">
               {/* Quick Sort Field + Explicit Ascending / Descending Toggle */}
-              <div className="flex h-7 items-center rounded-lg border border-[#202637] bg-[#07090e] p-0.5 text-[11px]">
-                <span className="px-1.5 text-[9.5px] font-bold uppercase tracking-wider text-zinc-500">Sort</span>
+              <div className="flex h-6 shrink-0 items-center rounded-md border border-[#242424] bg-[#0a0a0a] p-0.5 text-[10.5px]">
+                <span className="hidden 2xl:inline px-1 text-[9.5px] font-bold uppercase tracking-wider text-[#737373]">Sort</span>
                 <select
+                  id="screener-sort-by"
+                  name="sortBy"
+                  aria-label="Sort table by column"
                   value={sortBy}
                   onChange={(e) => handleSort(e.target.value, e.target.value === "symbol" ? "asc" : sortDir)}
-                  className="h-6 rounded-md bg-[#111522] px-1.5 text-[11px] font-semibold text-cyan-200 outline-none"
+                  className="h-5 max-w-[118px] rounded bg-[#141414] px-1 text-[10.5px] font-medium text-[#e5e5e5] outline-none"
                   title="Choose column to sort by"
                 >
-                  <option value="symbol">Symbol (A-Z)</option>
+                  <option value="symbol" className="bg-[#0f0f0f]">Symbol (A-Z)</option>
                   {FILTER_FIELD_OPTIONS.map((f) => (
-                    <option key={f.value} value={f.value}>
+                    <option key={f.value} value={f.value} className="bg-[#0f0f0f]">
                       {f.label}
                     </option>
                   ))}
@@ -4086,35 +4187,38 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                 <button
                   type="button"
                   onClick={() => handleSort(sortBy, "desc")}
-                  className={`ml-0.5 h-6 rounded-md px-1.5 text-[10px] font-bold transition-colors ${
+                  className={`ml-0.5 inline-flex h-5 items-center gap-0.5 rounded px-1 text-[10px] font-semibold transition-colors ${
                     sortDir === "desc"
-                      ? "border border-cyan-500/50 bg-cyan-500/20 text-cyan-200"
-                      : "text-zinc-500 hover:text-zinc-200"
+                      ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                      : "text-[#737373] hover:text-[#e5e5e5]"
                   }`}
                   title="Sort Descending (High → Low / Top Gainers)"
                 >
-                  ▼ Desc
+                  <ChevronDownIcon className="h-3 w-3" />
+                  <span>Desc</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSort(sortBy, "asc")}
-                  className={`h-6 rounded-md px-1.5 text-[10px] font-bold transition-colors ${
+                  className={`inline-flex h-5 items-center gap-0.5 rounded px-1 text-[10px] font-semibold transition-colors ${
                     sortDir === "asc"
-                      ? "border border-amber-500/50 bg-amber-500/20 text-amber-200"
-                      : "text-zinc-500 hover:text-zinc-200"
+                      ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                      : "text-[#737373] hover:text-[#e5e5e5]"
                   }`}
                   title="Sort Ascending (Low → High / Top Losers)"
                 >
-                  ▲ Asc
+                  <ChevronUpIcon className="h-3 w-3" />
+                  <span>Asc</span>
                 </button>
               </div>
 
               <button
+                type="button"
                 onClick={() => setScopeMode((m) => (m === "active" ? "all" : "active"))}
-                className={`h-7 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors ${
+                className={`h-6 shrink-0 rounded-md border px-1.5 text-[10.5px] font-medium transition-colors tabular-nums ${
                   scopeMode === "all"
-                    ? "border-purple-500/50 bg-purple-500/15 text-purple-200"
-                    : "border-[#202637] bg-[#101420] text-zinc-400 hover:text-zinc-200"
+                    ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                    : "border-[#242424] bg-[#141414] text-[#a3a3a3] hover:text-[#e5e5e5]"
                 }`}
                 title="Switch between Active coins vs All exchange contracts"
               >
@@ -4123,52 +4227,50 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
 
               {/* Orion Filter Button (Funnel Icon) */}
               <button
+                type="button"
                 onClick={() => setShowFilters((v) => !v)}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition-colors ${
+                className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10.5px] font-medium transition-colors ${
                   showFilters || effectiveManualFilters.length > 0
-                    ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200"
-                    : "border-[#202637] bg-[#101420] text-zinc-300 hover:border-zinc-600 hover:text-white"
+                    ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                    : "border-[#242424] bg-[#141414] text-[#a3a3a3] hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5]"
                 }`}
                 title="Custom Filter Builder & Preset Thresholds"
               >
-                <svg className="h-3.5 w-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-                </svg>
+                <FilterIcon className="h-3 w-3" />
                 <span>Filters{effectiveManualFilters.length > 0 ? ` (${effectiveManualFilters.length})` : ""}</span>
               </button>
 
-              {/* Orion Column Visibility Button (||| Icon) */}
+              {/* Orion Column Visibility Button */}
               <button
+                type="button"
                 onClick={() => setShowColumns(true)}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition-colors ${
+                className={`inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[10.5px] font-medium transition-colors ${
                   showColumns
-                    ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200"
-                    : "border-[#202637] bg-[#101420] text-zinc-300 hover:border-zinc-600 hover:text-white"
+                    ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                    : "border-[#242424] bg-[#141414] text-[#a3a3a3] hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5]"
                 }`}
-                title="Column Visibility (|||)"
+                title="Column Visibility"
               >
-                <svg className="h-3.5 w-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M12 3v18M6 3v18M18 3v18" />
-                </svg>
+                <ColumnsIcon className="h-3.5 w-3.5" />
                 <span>Columns ({visibleColumns.length + (showSparkline ? 1 : 0)})</span>
               </button>
 
-              {/* Orion Real-Time Alerts Button (🔔 Icon) + Quick Mute Toggle */}
-              <div className="inline-flex h-7 items-center overflow-hidden rounded-lg border border-[#202637] bg-[#101420]">
+              {/* Orion Real-Time Alerts Button + Quick Mute Toggle */}
+              <div className="inline-flex h-6 shrink-0 items-center overflow-hidden rounded-md border border-[#242424] bg-[#141414]">
                 <button
                   type="button"
                   onClick={() => setShowAlerts(true)}
-                  className={`relative inline-flex h-full items-center gap-1 px-2.5 text-[11px] font-medium transition-colors ${
+                  className={`relative inline-flex h-full items-center gap-1 px-1.5 text-[10.5px] font-medium transition-colors ${
                     showAlerts || alertEvents.length > 0
-                      ? "bg-amber-500/15 text-amber-300"
-                      : "text-zinc-300 hover:text-white"
+                      ? "bg-[#f59e0b]/15 text-[#f59e0b]"
+                      : "text-[#a3a3a3] hover:text-[#e5e5e5]"
                   }`}
                   title="Open Real-Time Condition Alerts Drawer"
                 >
-                  <span>🔔</span>
+                  <BellIcon className="h-3.5 w-3.5" />
                   <span>Alerts</span>
                   {alertEvents.length > 0 && (
-                    <span className="ml-0.5 rounded-full bg-amber-500/30 px-1.5 text-[10px] font-bold text-amber-200">
+                    <span className="ml-0.5 rounded-full bg-[#f59e0b]/25 px-1 text-[9.5px] font-bold text-[#f59e0b] tabular-nums">
                       {alertEvents.length}
                     </span>
                   )}
@@ -4176,71 +4278,79 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                 <button
                   type="button"
                   onClick={() => setSoundEnabled((v) => !v)}
-                  className={`inline-flex h-full items-center border-l border-[#202637] px-2 text-[11px] font-semibold transition-colors ${
+                  aria-label={soundEnabled ? "Mute alert sound" : "Unmute alert sound"}
+                  className={`inline-flex h-full items-center border-l border-[#242424] px-1.5 transition-colors ${
                     soundEnabled
-                      ? "bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
-                      : "bg-[#090b10] text-zinc-500 hover:text-zinc-300"
+                      ? "bg-[#3ee0a1]/15 text-[#3ee0a1] hover:bg-[#3ee0a1]/25"
+                      : "bg-[#0a0a0a] text-[#737373] hover:text-[#e5e5e5]"
                   }`}
                   title={soundEnabled ? "Alert sound is ON — Click to mute" : "Alert sound is OFF (Muted by default) — Click to enable sound"}
                 >
-                  {soundEnabled ? "🔊" : "🔇"}
+                  {soundEnabled ? <VolumeUpIcon className="h-3.5 w-3.5" /> : <VolumeOffIcon className="h-3.5 w-3.5" />}
                 </button>
               </div>
             </div>
           </div>
 
           {/* TIER 3: Quick Alpha Scanners (Left) | Live Exchange Market Pulse Strip (Right) */}
-          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#181d2a]/80 pt-1.5">
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#1a1a1a] pt-1">
             {/* Left: Quick Scanner Presets */}
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="mr-1 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                <span className="text-cyan-400">⚡</span> Scanners:
+            <div className="scrollbar-none flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto md:flex-wrap">
+              <span className="mr-0.5 inline-flex shrink-0 items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#737373]">
+                <BoltIcon className="h-3 w-3 text-[#a3a3a3]" />
+                <span>Scanners:</span>
               </span>
               {(
                 [
-                  { id: "highVolume", label: "High Volume" },
-                  { id: "oiSpike", label: "OI Spike" },
-                  { id: "bigMovers", label: "Big Movers" },
-                  { id: "highFunding", label: "High Funding" },
-                  { id: "pumpAlert", label: "🔥 Pump" },
-                  { id: "shortSqueeze", label: "🧲 Squeeze" },
+                  { id: "highVolume", label: "High Volume", Icon: null },
+                  { id: "oiSpike", label: "OI Spike", Icon: null },
+                  { id: "bigMovers", label: "Big Movers", Icon: null },
+                  { id: "highFunding", label: "High Funding", Icon: null },
+                  { id: "pumpAlert", label: "Pump", Icon: FlameIcon },
+                  { id: "shortSqueeze", label: "Squeeze", Icon: MagnetIcon },
                   ...(exchange === "mexc"
                     ? ([
-                        { id: "zeroFee", label: "🆓 0-Fee" },
-                        { id: "newHot", label: "🆕 New/Hot" },
+                        { id: "zeroFee", label: "0-Fee", Icon: TagIcon },
+                        { id: "newHot", label: "New/Hot", Icon: SparklesIcon },
                       ] as const)
                     : []),
-                ] as { id: PresetId; label: string }[]
+                ] as const
               ).map((p) => (
                 <button
                   key={p.id}
+                  type="button"
                   onClick={() => togglePreset(p.id)}
-                  className={`h-6 rounded-md border px-2.5 text-[11px] font-medium transition-all ${
+                  className={`inline-flex h-[22px] shrink-0 items-center gap-1 rounded border px-2 text-[10.5px] font-medium transition-colors ${
                     enabledPresets[p.id]
-                      ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-100 shadow-[0_0_10px_rgba(34,211,238,0.18)]"
-                      : "border-[#1c2232] bg-[#0b0e16] text-zinc-400 hover:border-zinc-700 hover:bg-[#121622] hover:text-zinc-200"
+                      ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                      : "border-[#1a1a1a] bg-[#0a0a0a] text-[#a3a3a3] hover:border-[#242424] hover:bg-[#141414] hover:text-[#e5e5e5]"
                   }`}
                 >
-                  {p.label}
+                  {p.Icon && <p.Icon className="h-3 w-3" />}
+                  <span>{p.label}</span>
                 </button>
               ))}
 
               {/* User Saved Filter Presets */}
               {savedFilterPresets.map((sp) => (
-                <div key={sp.id} className="inline-flex h-6 items-center rounded-md border border-purple-500/40 bg-purple-500/10">
+                <div key={sp.id} className="inline-flex h-[22px] shrink-0 items-center rounded border border-[#242424] bg-[#141414]">
                   <button
+                    type="button"
                     onClick={() => applySavedFilterPreset(sp)}
-                    className="px-2 text-[11px] font-medium text-purple-200 hover:text-white"
+                    className="inline-flex items-center gap-1 px-1.5 text-[10.5px] font-medium text-[#e5e5e5] hover:text-white"
                     title="Apply saved filter preset"
                   >
-                    ★ {sp.name}
+                    <StarIcon filled className="h-2.5 w-2.5 text-[#f59e0b]" />
+                    <span>{sp.name}</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => deleteSavedFilterPreset(sp.id)}
-                    className="pr-1.5 text-[11px] text-purple-400 hover:text-rose-300"
+                    className="pr-1 text-[#737373] hover:text-[#ff6b81]"
                     title="Delete preset"
+                    aria-label={`Delete preset ${sp.name}`}
                   >
-                    ×
+                    <CloseIcon className="h-2.5 w-2.5" />
                   </button>
                 </div>
               ))}
@@ -4248,38 +4358,44 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
 
             {/* Right: Live Exchange Market Pulse & Breadth Strip */}
             {marketPulse && (
-              <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
-                <div className="flex h-6 items-center gap-1.5 rounded-md border border-[#1c2232] bg-[#080a10] px-2">
-                  <span className="font-sans text-[10px] font-medium text-zinc-500">24h Vol</span>
-                  <span className="font-semibold text-zinc-200">${formatNumber(marketPulse.totalVol24h)}</span>
+              <div className="scrollbar-none flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto text-[10.5px] tabular-nums md:flex-wrap">
+                <div className="flex h-[22px] shrink-0 items-center gap-1 rounded border border-[#1a1a1a] bg-[#0a0a0a] px-1.5">
+                  <span className="text-[10px] font-medium text-[#737373]">24h Vol</span>
+                  <span className="font-semibold text-[#e5e5e5]">${formatNumber(marketPulse.totalVol24h)}</span>
                 </div>
-                <div className="flex h-6 items-center gap-1.5 rounded-md border border-[#1c2232] bg-[#080a10] px-2">
-                  <span className="font-sans text-[10px] font-medium text-zinc-500">Total OI</span>
-                  <span className="font-semibold text-violet-300">${formatNumber(marketPulse.totalOiUsd)}</span>
+                <div className="flex h-[22px] shrink-0 items-center gap-1 rounded border border-[#1a1a1a] bg-[#0a0a0a] px-1.5">
+                  <span className="text-[10px] font-medium text-[#737373]">Total OI</span>
+                  <span className="font-semibold text-[#e5e5e5]">${formatNumber(marketPulse.totalOiUsd)}</span>
                 </div>
                 <div
-                  className="flex h-6 items-center gap-1.5 rounded-md border border-[#1c2232] bg-[#080a10] px-2"
+                  className="flex h-[22px] shrink-0 items-center gap-1 rounded border border-[#1a1a1a] bg-[#0a0a0a] px-1.5"
                   title={`${marketPulse.bullCount} advancing vs ${marketPulse.bearCount} declining contracts (24h)`}
                 >
-                  <span className="font-sans text-[10px] font-medium text-zinc-500">Breadth</span>
-                  <div className="flex h-1.5 w-12 overflow-hidden rounded-full bg-rose-500/40">
+                  <span className="text-[10px] font-medium text-[#737373]">Breadth</span>
+                  <div className="flex h-1.5 w-10 overflow-hidden rounded-full bg-[#ff4466]/35">
                     <div
-                      className="h-full bg-emerald-400"
+                      className="h-full bg-[#00ff88]"
                       style={{ width: `${marketPulse.bullPct}%` }}
                     />
                   </div>
-                  <span className="text-[10px] font-semibold text-emerald-400">{marketPulse.bullCount}↑</span>
-                  <span className="text-[10px] font-semibold text-rose-400">{marketPulse.bearCount}↓</span>
+                  <span className="inline-flex items-center text-[10px] font-semibold text-[#3ee0a1]">
+                    {marketPulse.bullCount}
+                    <ArrowUpIcon className="ml-0.5 h-2.5 w-2.5" />
+                  </span>
+                  <span className="inline-flex items-center text-[10px] font-semibold text-[#ff6b81]">
+                    {marketPulse.bearCount}
+                    <ArrowDownIcon className="ml-0.5 h-2.5 w-2.5" />
+                  </span>
                 </div>
                 {marketPulse.top5mGainer && (
                   <button
                     type="button"
                     onClick={() => setSelectedSymbol(marketPulse.top5mGainer!.symbol)}
-                    className="flex h-6 items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 text-[10px] transition-colors hover:border-emerald-400/60 hover:bg-emerald-500/15"
+                    className="flex h-[22px] shrink-0 items-center gap-1 rounded border border-[#3ee0a1]/30 bg-[#3ee0a1]/10 px-1.5 text-[10px] transition-colors hover:border-[#3ee0a1]/50 hover:bg-[#3ee0a1]/15"
                     title="Click to open chart for Top 5m Gainer"
                   >
-                    <span className="font-sans text-zinc-400">5m Top:</span>
-                    <span className="font-sans font-bold text-zinc-100">
+                    <span className="text-[#a3a3a3]">5m Top:</span>
+                    <span className="font-bold text-[#e5e5e5]">
                       {toDisplaySymbol(exchange, marketPulse.top5mGainer.symbol)}
                     </span>
                     <span className="font-bold text-[#3ee0a1]">
@@ -4291,14 +4407,14 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                   <button
                     type="button"
                     onClick={() => setSelectedSymbol(marketPulse.top15mOiSpike!.symbol)}
-                    className="flex h-6 items-center gap-1 rounded-md border border-violet-500/30 bg-violet-500/10 px-2 text-[10px] transition-colors hover:border-violet-400/60 hover:bg-violet-500/15"
+                    className="flex h-[22px] shrink-0 items-center gap-1 rounded border border-[#242424] bg-[#141414] px-1.5 text-[10px] transition-colors hover:border-[#383838] hover:bg-[#171717]"
                     title="Click to open chart for Top 15m OI Spike"
                   >
-                    <span className="font-sans text-zinc-400">15m OI:</span>
-                    <span className="font-sans font-bold text-zinc-100">
+                    <span className="text-[#a3a3a3]">15m OI:</span>
+                    <span className="font-bold text-[#e5e5e5]">
                       {toDisplaySymbol(exchange, marketPulse.top15mOiSpike.symbol)}
                     </span>
-                    <span className="font-bold text-violet-300">
+                    <span className="font-bold text-[#3ee0a1]">
                       {formatPercent(marketPulse.top15mOiSpike.oiChangePct["15m"])}
                     </span>
                   </button>
@@ -4307,21 +4423,19 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
             )}
           </div>
 
-          {/* TIER 3.5: Always-Visible Inline Quick Manual Filter Bar (Type 1k, 50k, 10m, 1b for Volume, MCAP, OI, Trades, etc.) */}
+          {/* TIER 3.5: Always-Visible Inline Quick Manual Filter Bar */}
           <div
             data-testid="quick-filter-bar"
-            className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#181d2a]/80 pt-1.5 text-[11px]"
+            className="mt-1 flex flex-wrap items-center justify-between gap-1 border-t border-[#1a1a1a] pt-1 text-[11px]"
           >
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-cyan-400">
-                <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-                </svg>
-                Quick Filter:
+            <div className="scrollbar-none flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto">
+              <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#a3a3a3]">
+                <FilterIcon className="h-3 w-3 text-[#a3a3a3]" />
+                <span>Quick Filter:</span>
               </span>
 
               {/* Quick 1-Click Metric Selector Pills */}
-              <div className="flex flex-wrap items-center gap-1">
+              <div className="flex shrink-0 flex-nowrap items-center gap-1">
                 {(
                   [
                     { field: "volume:1d", label: "Vol 24h" },
@@ -4341,10 +4455,10 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                     key={m.field}
                     type="button"
                     onClick={() => setBuilderField(m.field)}
-                    className={`h-6 rounded-md border px-2 text-[10.5px] font-medium transition-all ${
+                    className={`h-[22px] shrink-0 rounded border px-1 text-[10px] font-medium transition-colors ${
                       builderField === m.field
-                        ? "border-cyan-500/60 bg-cyan-500/20 text-cyan-100 shadow-[0_0_8px_rgba(34,211,238,0.15)]"
-                        : "border-[#1c2232] bg-[#0a0d14] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                        ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                        : "border-[#1a1a1a] bg-[#0a0a0a] text-[#a3a3a3] hover:border-[#242424] hover:text-[#e5e5e5]"
                     }`}
                     title={`Select ${m.label} for manual filtering`}
                   >
@@ -4359,24 +4473,28 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                   e.preventDefault();
                   addManualFilter();
                 }}
-                className="flex flex-wrap items-center gap-1"
+                className="flex shrink-0 flex-nowrap items-center gap-1"
               >
                 <select
+                  id="quick-filter-field"
+                  name="quickFilterField"
                   aria-label="Filter Metric"
                   data-testid="quick-filter-field"
                   value={builderField}
                   onChange={(e) => setBuilderField(e.target.value as NumericField)}
-                  className="h-6.5 rounded-md border border-[#22293a] bg-[#0d111a] px-2 text-[11px] font-medium text-zinc-100 outline-none focus:border-cyan-500/60"
+                  className="h-[22px] max-w-[104px] rounded border border-[#242424] bg-[#0a0a0a] px-1 text-[10.5px] font-medium text-[#e5e5e5] outline-none focus:border-[#383838]"
                 >
                   {renderGroupedFieldOptions(FILTER_FIELD_OPTIONS)}
                 </select>
 
                 <select
+                  id="quick-filter-op"
+                  name="quickFilterOp"
                   aria-label="Filter Operator"
                   data-testid="quick-filter-op"
                   value={builderOp}
                   onChange={(e) => setBuilderOp(e.target.value as CompareOp)}
-                  className="h-6.5 rounded-md border border-[#22293a] bg-[#0d111a] px-1.5 font-mono text-[11px] font-semibold text-cyan-300 outline-none focus:border-cyan-500/60"
+                  className="h-[22px] rounded border border-[#242424] bg-[#0a0a0a] px-1 font-mono text-[10.5px] font-semibold text-[#e5e5e5] outline-none focus:border-[#383838]"
                 >
                   <option value=">">&gt;</option>
                   <option value=">=">&gt;=</option>
@@ -4389,14 +4507,16 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
 
                 <div className="relative flex items-center">
                   <input
+                    id="quick-filter-value"
+                    name="quickFilterValue"
                     type="text"
                     inputMode="text"
                     aria-label="Filter Threshold Value"
                     data-testid="quick-filter-input"
                     value={builderValue}
                     onChange={(e) => setBuilderValue(e.target.value)}
-                    placeholder="e.g. 1k, 50k, 10m..."
-                    className="h-6.5 w-32 rounded-md border border-[#22293a] bg-[#090c14] px-2 pr-6 font-mono text-[11px] text-zinc-100 placeholder:font-sans placeholder:text-zinc-500 outline-none focus:border-cyan-400"
+                    placeholder="1k, 50k, 10m"
+                    className="h-[22px] w-24 rounded border border-[#242424] bg-[#0a0a0a] px-1.5 pr-4 font-mono text-[10.5px] text-[#e5e5e5] placeholder:font-sans placeholder:text-[#737373] outline-none focus:border-[#383838]"
                   />
                   {builderValue && (
                     <button
@@ -4405,18 +4525,21 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                         setBuilderValue("");
                         setBuilderValue2("");
                       }}
-                      className="absolute right-1.5 text-[11px] text-zinc-500 hover:text-zinc-200"
+                      className="absolute right-1 text-[#737373] hover:text-[#e5e5e5]"
                       title="Clear input"
+                      aria-label="Clear filter input"
                     >
-                      ×
+                      <CloseIcon className="h-2.5 w-2.5" />
                     </button>
                   )}
                 </div>
 
                 {needsSecondDraftInput && (
                   <>
-                    <span className="text-[10px] text-zinc-500">to</span>
+                    <span className="text-[10px] text-[#737373]">to</span>
                     <input
+                      id="quick-filter-value-max"
+                      name="quickFilterValueMax"
                       type="text"
                       inputMode="text"
                       aria-label="Filter Max Threshold Value"
@@ -4424,7 +4547,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                       value={builderValue2}
                       onChange={(e) => setBuilderValue2(e.target.value)}
                       placeholder="max (e.g. 50m)"
-                      className="h-6.5 w-28 rounded-md border border-[#22293a] bg-[#090c14] px-2 font-mono text-[11px] text-zinc-100 placeholder:font-sans placeholder:text-zinc-500 outline-none focus:border-cyan-400"
+                      className="h-[22px] w-20 rounded border border-[#242424] bg-[#0a0a0a] px-1.5 font-mono text-[10.5px] text-[#e5e5e5] placeholder:font-sans placeholder:text-[#737373] outline-none focus:border-[#383838]"
                     />
                   </>
                 )}
@@ -4433,7 +4556,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                   type="submit"
                   data-testid="quick-filter-add"
                   disabled={!liveDraftFilter}
-                  className="h-6.5 rounded-md border border-cyan-500/50 bg-cyan-500/20 px-2.5 text-[11px] font-semibold text-cyan-200 transition-colors hover:bg-cyan-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="h-[22px] shrink-0 rounded border border-[#383838] bg-[#171717] px-1.5 text-[10.5px] font-semibold text-[#e5e5e5] transition-colors hover:border-[#525252] hover:bg-[#1f1f1f] disabled:cursor-not-allowed disabled:opacity-40"
                   title="Lock this filter rule so you can stack multiple filters"
                 >
                   + Add Filter
@@ -4441,7 +4564,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
               </form>
 
               {/* Contextual 1-Click Shorthand Threshold Buttons */}
-              <div className="flex flex-wrap items-center gap-1">
+              <div className="flex shrink-0 flex-nowrap items-center gap-1">
                 {(builderField === "mcap" || builderField === "oiUsd" || builderField.startsWith("volume:")
                   ? ["1k", "10k", "50k", "100k", "1m", "10m", "50m"]
                   : builderField.startsWith("trades:")
@@ -4467,10 +4590,10 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                       onClick={() => {
                         applyQuickManualRule(builderField, targetOp, presetStr);
                       }}
-                      className={`h-6 rounded border px-1.5 font-mono text-[10px] font-semibold transition-all ${
+                      className={`h-[22px] shrink-0 rounded border px-1 font-mono text-[10px] font-semibold transition-colors ${
                         isRuleActive
-                          ? "border-cyan-400/70 bg-cyan-500/25 text-cyan-100"
-                          : "border-[#1c2232] bg-[#0a0d14] text-zinc-400 hover:border-cyan-500/40 hover:text-cyan-200"
+                          ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                          : "border-[#1a1a1a] bg-[#0a0a0a] text-[#a3a3a3] hover:border-[#242424] hover:text-[#e5e5e5]"
                       }`}
                       title={`Filter ${formatFilterFieldLabel(builderField)} ${targetOp} ${formatFilterThreshold(builderField, parsed.value)}`}
                     >
@@ -4485,16 +4608,16 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
               {liveDraftFilter && (
                 <span
                   data-testid="quick-filter-live-preview"
-                  className="inline-flex h-6 items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 font-mono text-[10.5px] font-semibold text-emerald-200"
+                  className="inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded border border-[#3ee0a1]/35 bg-[#3ee0a1]/10 px-2 font-mono text-[10px] font-semibold text-[#3ee0a1]"
                 >
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#00ff88]" />
                   <span>
                     Live: {formatFilterRuleSummary(liveDraftFilter.field, liveDraftFilter.op, liveDraftFilter.value, liveDraftFilter.value2)} ({rows.length} matches)
                   </span>
                 </span>
               )}
               {builderValue.trim().length > 0 && !liveDraftFilter && (
-                <span className="inline-flex h-6 items-center rounded-md border border-rose-500/40 bg-rose-500/15 px-2 text-[10.5px] text-rose-300">
+                <span className="inline-flex h-[22px] shrink-0 items-center rounded border border-[#ff6b81]/35 bg-[#ff6b81]/10 px-2 text-[10px] text-[#ff6b81]">
                   Enter a number like 1k, 50k, 10m, 2.5
                 </span>
               )}
@@ -4502,16 +4625,16 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
 
             {/* Right / Active Filter Chips Row */}
             {manualFilters.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5" data-testid="active-manual-filter-chips">
+              <div className="flex flex-wrap items-center gap-1" data-testid="active-manual-filter-chips">
                 {manualFilters.map((f) => (
                   <div
                     key={f.id}
-                    className="inline-flex h-6 items-center gap-1 rounded-md border border-cyan-500/45 bg-cyan-500/15 pl-2 pr-1 font-mono text-[10.5px] font-semibold text-cyan-100 shadow-[0_0_8px_rgba(34,211,238,0.12)]"
+                    className="inline-flex h-[22px] items-center gap-1 rounded border border-[#383838] bg-[#141414] pl-2 pr-1 font-mono text-[10.5px] font-semibold text-[#e5e5e5]"
                   >
                     <button
                       type="button"
                       onClick={() => editManualFilter(f)}
-                      className="hover:text-white"
+                      className="hover:underline"
                       title="Click to edit this filter rule"
                     >
                       {formatFilterRuleSummary(f.field, f.op, f.value, f.value2)}
@@ -4519,10 +4642,11 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                     <button
                       type="button"
                       onClick={() => setManualFilters((prev) => prev.filter((x) => x.id !== f.id))}
-                      className="ml-0.5 rounded px-1 text-cyan-300 hover:bg-cyan-500/30 hover:text-white"
+                      className="ml-0.5 rounded p-0.5 text-[#a3a3a3] hover:bg-[#171717] hover:text-[#ff6b81]"
                       title="Remove filter"
+                      aria-label={`Remove filter ${formatFilterRuleSummary(f.field, f.op, f.value, f.value2)}`}
                     >
-                      ✕
+                      <CloseIcon className="h-2.5 w-2.5" />
                     </button>
                   </div>
                 ))}
@@ -4533,7 +4657,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                     setBuilderValue("");
                     setBuilderValue2("");
                   }}
-                  className="h-6 rounded-md border border-rose-500/40 bg-rose-500/15 px-2 text-[10.5px] font-semibold text-rose-200 hover:bg-rose-500/25"
+                  className="h-[22px] rounded border border-[#ff6b81]/35 bg-[#ff6b81]/10 px-2 text-[10px] font-semibold text-[#ff6b81] hover:bg-[#ff6b81]/20"
                 >
                   Clear All
                 </button>
@@ -4542,11 +4666,11 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
           </div>
 
           {/* TIER 4: Timeframe Focus Tabs (Left) | Core Column Quick-Toggles (Right) */}
-          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#181d2a]/80 pt-1.5 text-[11px]">
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5 border-t border-[#1a1a1a] pt-1 text-[11px]">
             {/* Left: Segmented Timeframe Focus Tabs */}
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">TF View:</span>
-              <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-[#1c2232] bg-[#07090e] p-0.5">
+            <div className="scrollbar-none flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto md:flex-wrap">
+              <span className="mr-0.5 shrink-0 text-[10px] font-bold uppercase tracking-wider text-[#737373]">TF View:</span>
+              <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-[#1a1a1a] bg-[#0a0a0a] p-0.5">
                 {(
                   [
                     { id: "default", label: "Orion Default" },
@@ -4564,10 +4688,10 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                     key={t.id}
                     type="button"
                     onClick={() => applyTimeframeFocus(t.id)}
-                    className={`h-5.5 rounded-md px-2 py-0.5 text-[11px] font-semibold transition-all ${
+                    className={`h-[20px] shrink-0 rounded px-2 text-[10.5px] font-semibold transition-colors ${
                       activeTfFocus === t.id
-                        ? "border border-cyan-400/60 bg-cyan-500/20 text-cyan-200 shadow-[0_0_8px_rgba(34,211,238,0.18)]"
-                        : "border border-transparent text-zinc-400 hover:bg-[#121622] hover:text-zinc-200"
+                        ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                        : "border border-transparent text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]"
                     }`}
                   >
                     {t.label}
@@ -4577,24 +4701,26 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
             </div>
 
             {/* Right: Orion Core Quick-Toggle Checkboxes */}
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-zinc-500">Core Cols:</span>
+            <div className="scrollbar-none flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto md:flex-wrap">
+              <span className="mr-0.5 shrink-0 text-[10px] font-bold uppercase tracking-wider text-[#737373]">Core Cols:</span>
               <button
                 type="button"
                 onClick={() => setShowSparkline((v) => !v)}
-                className={`inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition-all ${
+                className={`inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded border px-2 text-[10.5px] font-medium transition-colors ${
                   showSparkline
-                    ? "border-[#2563eb]/50 bg-[#131826] text-zinc-100"
-                    : "border-[#1c2232] bg-[#090b12] text-zinc-500 hover:text-zinc-300"
+                    ? "border-[#383838] bg-[#141414] text-[#e5e5e5]"
+                    : "border-[#1a1a1a] bg-[#0a0a0a] text-[#737373] hover:text-[#a3a3a3]"
                 }`}
                 title="Toggle 24h Trend sparkline column"
               >
                 <span
-                  className={`flex h-3.5 w-3.5 items-center justify-center rounded-[3px] text-[9px] font-bold ${
-                    showSparkline ? "bg-[#2563eb] text-white" : "border border-zinc-700 bg-zinc-900 text-transparent"
+                  className={`flex h-3 w-3 items-center justify-center rounded-[3px] border ${
+                    showSparkline
+                      ? "border-[#e5e5e5] bg-[#e5e5e5] text-[#0a0a0a]"
+                      : "border-[#2e2e2e] bg-[#0a0a0a] text-transparent"
                   }`}
                 >
-                  ✓
+                  <CheckIcon className="h-2.5 w-2.5" />
                 </span>
                 <span>24h trend</span>
               </button>
@@ -4615,19 +4741,21 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                     key={c.key}
                     type="button"
                     onClick={() => toggleColumn(c.key)}
-                    className={`inline-flex h-6 items-center gap-1.5 rounded-md border px-2 text-[11px] font-medium transition-all ${
+                    className={`inline-flex h-[22px] shrink-0 items-center gap-1.5 rounded border px-2 text-[10.5px] font-medium transition-colors ${
                       isOn
-                        ? "border-[#2563eb]/50 bg-[#131826] text-zinc-100"
-                        : "border-[#1c2232] bg-[#090b12] text-zinc-500 hover:text-zinc-300"
+                        ? "border-[#383838] bg-[#141414] text-[#e5e5e5]"
+                        : "border-[#1a1a1a] bg-[#0a0a0a] text-[#737373] hover:text-[#a3a3a3]"
                     }`}
                     title={`Click to ${isOn ? "hide" : "show"} ${c.label} column`}
                   >
                     <span
-                      className={`flex h-3.5 w-3.5 items-center justify-center rounded-[3px] text-[9px] font-bold ${
-                        isOn ? "bg-[#2563eb] text-white" : "border border-zinc-700 bg-zinc-900 text-transparent"
+                      className={`flex h-3 w-3 items-center justify-center rounded-[3px] border ${
+                        isOn
+                          ? "border-[#e5e5e5] bg-[#e5e5e5] text-[#0a0a0a]"
+                          : "border-[#2e2e2e] bg-[#0a0a0a] text-transparent"
                       }`}
                     >
-                      ✓
+                      <CheckIcon className="h-2.5 w-2.5" />
                     </span>
                     <span>{c.label}</span>
                   </button>
@@ -4636,34 +4764,36 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
             </div>
           </div>
 
-          {/* TIER 5: Categories / Sectors Bar (Turn OFF individual categories or filter to a single category) */}
+          {/* TIER 5: Categories / Sectors Bar */}
           {showCategoryBar && availableSectors.length > 0 && (
-            <div className="mt-1.5 flex items-center gap-1 overflow-x-auto border-t border-[#181d2a]/80 pt-1.5 text-[10.5px] scrollbar-none">
+            <div className="scrollbar-none mt-1 flex items-center gap-1 overflow-x-auto border-t border-[#1a1a1a] pt-1 text-[10px]">
               {/* Mode Toggle: Turn Off Categories (Exclude) vs Only Category (Include) */}
-              <div className="mr-1 flex shrink-0 items-center rounded-md border border-[#1c2232] bg-[#07090e] p-0.5">
+              <div className="mr-1 flex shrink-0 items-center rounded border border-[#1a1a1a] bg-[#0a0a0a] p-0.5">
                 <button
                   type="button"
                   onClick={() => setSectorFilterMode("exclude")}
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
                     sectorFilterMode === "exclude"
-                      ? "border border-rose-500/40 bg-rose-500/20 text-rose-200"
-                      : "text-zinc-500 hover:text-zinc-300"
+                      ? "border border-[#ff6b81]/35 bg-[#ff6b81]/10 text-[#ff6b81]"
+                      : "text-[#737373] hover:text-[#e5e5e5]"
                   }`}
                   title="Click any category chip to turn it OFF (exclude it from the table)"
                 >
-                  🚫 Turn Off
+                  <BanIcon className="h-2.5 w-2.5" />
+                  <span>Turn Off</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setSectorFilterMode("include")}
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
                     sectorFilterMode === "include"
-                      ? "border border-cyan-500/40 bg-cyan-500/20 text-cyan-200"
-                      : "text-zinc-500 hover:text-zinc-300"
+                      ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                      : "text-[#737373] hover:text-[#e5e5e5]"
                   }`}
                   title="Click a category chip to show ONLY that category"
                 >
-                  🎯 Only
+                  <TargetIcon className="h-2.5 w-2.5" />
+                  <span>Only</span>
                 </button>
               </div>
 
@@ -4675,10 +4805,10 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                   setHideUsStocks(false);
                   setHideAllTradFi(false);
                 }}
-                className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                className={`shrink-0 rounded border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
                   selectedSector === "all" && excludedSectors.size === 0 && !hideUsStocks && !hideAllTradFi
-                    ? "border-zinc-600/80 bg-zinc-700/60 text-zinc-100"
-                    : "border-[#1c2232] bg-[#0c0f18] text-zinc-400 hover:text-zinc-200"
+                    ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                    : "border-[#1a1a1a] bg-[#0a0a0a] text-[#a3a3a3] hover:text-[#e5e5e5]"
                 }`}
                 title="Reset all category filters and show everything"
               >
@@ -4691,6 +4821,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                   (hideUsStocks && US_STOCK_SECTORS.has(sector)) ||
                   (hideAllTradFi && TRADFI_SECTORS.has(sector));
                 const isSelectedOnly = selectedSector === sector;
+                const displayLabel = formatSectorLabel(sector);
 
                 return (
                   <button
@@ -4709,20 +4840,21 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                     title={
                       sectorFilterMode === "exclude"
                         ? isExcluded
-                          ? `Category '${sector}' is OFF — Click to turn back ON`
-                          : `Click to turn OFF '${sector}' (${count} contracts)`
-                        : `Click to show ONLY '${sector}' (${count} contracts)`
+                          ? `Category '${displayLabel}' is OFF — Click to turn back ON`
+                          : `Click to turn OFF '${displayLabel}' (${count} contracts)`
+                        : `Click to show ONLY '${displayLabel}' (${count} contracts)`
                     }
-                    className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-tight whitespace-nowrap transition-all ${
+                    className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium tracking-tight transition-colors ${
                       isExcluded
-                        ? "border-rose-500/40 bg-rose-500/15 text-rose-300 line-through opacity-80 hover:opacity-100"
+                        ? "border-[#ff6b81]/35 bg-[#ff6b81]/10 text-[#ff6b81] line-through opacity-80 hover:opacity-100"
                         : isSelectedOnly
-                          ? "border-cyan-500/50 bg-cyan-500/20 text-cyan-200"
-                          : "border-[#1a2030] bg-[#0b0e17] text-zinc-400 hover:border-zinc-700 hover:bg-[#131826] hover:text-zinc-200"
+                          ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                          : "border-[#1a1a1a] bg-[#0a0a0a] text-[#a3a3a3] hover:border-[#242424] hover:bg-[#141414] hover:text-[#e5e5e5]"
                     }`}
                   >
-                    {isExcluded ? `✕ ${sector}` : sector}{" "}
-                    <span className="ml-0.5 font-normal text-zinc-500">({count})</span>
+                    {isExcluded && <CloseIcon className="h-2.5 w-2.5" />}
+                    <span>{displayLabel}</span>
+                    <span className="ml-0.5 font-normal text-[#737373] tabular-nums">({count})</span>
                   </button>
                 );
               })}
@@ -4730,10 +4862,11 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
               <button
                 type="button"
                 onClick={() => setShowCategoryBar(false)}
-                className="ml-auto shrink-0 rounded-md border border-[#1c2232] bg-[#090b12] px-2 py-0.5 text-[10px] font-medium text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
-                title="Hide categories bar (re-open anytime from the 🏷️ Categories button above)"
+                className="ml-auto inline-flex shrink-0 items-center gap-1 rounded border border-[#1a1a1a] bg-[#0a0a0a] px-2 py-0.5 text-[10px] font-medium text-[#737373] transition-colors hover:border-[#242424] hover:text-[#e5e5e5]"
+                title="Hide categories bar (re-open anytime from the Categories button above)"
               >
-                Hide ▴
+                <span>Hide</span>
+                <ChevronUpIcon className="h-2.5 w-2.5" />
               </button>
             </div>
           )}
@@ -4817,34 +4950,112 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
 
         {/* Main Workspace Body */}
         {!data && loading ? (
-          <div className="py-28 text-center text-zinc-400">
-            <div className="mx-auto max-w-sm rounded-xl border border-zinc-800/80 bg-[#0c0e14] p-6">
-              <div className="text-sm font-semibold text-zinc-200">
-                Loading {EXCHANGE_LABEL[exchange]} Perpetual Market Data...
-              </div>
-              <p className="mt-1 text-xs text-zinc-500">
-                Fetching contract specifications, live tickers, and 1m multi-timeframe orderflow klines.
-              </p>
+          <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[#1a1a1a] bg-[#0a0a0a]">
+            <div className="flex border-b border-[#242424] bg-[#0f0f0f] text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#737373]">
+              {visibleColumns.map((col) => {
+                const isSymbol = col.key === "symbol";
+                return (
+                  <div key={col.key} className="contents">
+                    <div
+                      className={`flex items-center whitespace-nowrap px-2.5 py-2 ${
+                        isSymbol
+                          ? "justify-start border-r border-[#242424] text-left"
+                          : "justify-end text-right"
+                      }`}
+                      style={cellStyle(col.key)}
+                    >
+                      {col.label}
+                    </div>
+                    {isSymbol && showSparkline && (
+                      <div
+                        className="px-2.5 py-2 text-center"
+                        style={{ minWidth: "112px", width: "112px", flex: "0 0 112px" }}
+                      >
+                        24H TREND
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <div className="flex-1 overflow-hidden">
+              {Array.from({ length: 12 }).map((_, rIdx) => (
+                <div
+                  key={rIdx}
+                  className="flex h-[37px] animate-pulse items-center border-b border-[#1a1a1a]"
+                >
+                  {visibleColumns.map((col, cIdx) => {
+                    const isSymbol = col.key === "symbol";
+                    const barW =
+                      cIdx % 3 === 0 ? "w-14" : cIdx % 3 === 1 ? "w-12" : "w-10";
+                    return (
+                      <div key={col.key} className="contents">
+                        <div
+                          className={`flex h-full items-center px-2.5 ${
+                            isSymbol
+                              ? "justify-start gap-2 border-r border-[#1a1a1a]"
+                              : "justify-end"
+                          }`}
+                          style={cellStyle(col.key)}
+                        >
+                          {isSymbol ? (
+                            <>
+                              <span className="h-3 w-4 rounded bg-[#141414]" />
+                              <span className="h-4 w-4 rounded-full bg-[#1a1a1a]" />
+                              <span className="h-3 w-20 rounded bg-[#1a1a1a]" />
+                            </>
+                          ) : (
+                            <span className={`h-3 rounded bg-[#141414] ${barW}`} />
+                          )}
+                        </div>
+                        {isSymbol && showSparkline && (
+                          <div
+                            className="flex h-full items-center justify-center px-2"
+                            style={{ minWidth: "112px", width: "112px", flex: "0 0 112px" }}
+                          >
+                            <span className="h-3 w-20 rounded bg-[#141414]" />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           </div>
         ) : error ? (
-          <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300">
-            Failed to load: {error}
+          <div className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-[#ff6b81]/30 bg-[#ff6b81]/10 px-3 py-2.5 text-sm text-[#ff6b81]">
+            <span>Failed to load {EXCHANGE_LABEL[exchange]} market data: {error}</span>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setLoading(true);
+                void fetchScreenerData();
+              }}
+              disabled={refreshing}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-[#ff6b81]/40 bg-[#141414] px-2.5 py-1 text-xs font-semibold text-[#e5e5e5] transition-colors hover:bg-[#171717] disabled:opacity-50"
+            >
+              <RefreshIcon className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} />
+              <span>Retry</span>
+            </button>
           </div>
         ) : (
-          <>
+          <div className="flex min-h-0 flex-1 flex-col">
             {warning && (
-              <div className="mt-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-200">
+              <div className="mt-2 shrink-0 rounded-md border border-[#f59e0b]/30 bg-[#f59e0b]/10 px-3 py-1.5 text-xs text-[#f59e0b]">
                 {warning}
               </div>
             )}
 
             {(dockMode === "top" || (dockMode === "right" && chartWidthMode === "max")) && selectedSymbol && (
-              <div className="mt-2.5">{renderChartAndInspector()}</div>
+              <div className="terminal-scrollbar mt-2 max-h-[40vh] shrink-0 overflow-y-auto">
+                {renderChartAndInspector()}
+              </div>
             )}
 
             <div
-              className={`mt-2.5 grid gap-2.5 ${
+              className={`mt-2 grid min-h-0 flex-1 gap-2 ${
                 dockMode === "right" && selectedSymbol && chartWidthMode !== "max"
                   ? chartWidthMode === "half"
                     ? "xl:grid-cols-2"
@@ -4855,18 +5066,18 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
               }`}
             >
               {/* Virtualized Screener Table */}
-              <div className="flex min-w-0 w-full flex-col overflow-hidden rounded-xl border border-[#191d28] bg-[#0c0e14]">
+              <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden rounded-lg border border-[#1a1a1a] bg-[#0a0a0a]">
                 <div
-                  className="w-full overflow-auto"
+                  className={`terminal-scrollbar w-full flex-1 overflow-auto max-h-[58vh] xl:max-h-none ${
+                    (dockMode === "top" || (dockMode === "right" && chartWidthMode === "max")) && selectedSymbol
+                      ? "min-h-[140px]"
+                      : "min-h-[360px]"
+                  }`}
                   ref={tableBodyRef}
-                  style={{
-                    height: dockMode === "top" && selectedSymbol ? "calc(100vh - 310px)" : "calc(100vh - 235px)",
-                    minHeight: "420px",
-                  }}
                 >
                   <div className="min-w-max text-[12.5px] tabular-nums">
                     {/* Table Header */}
-                    <div className="sticky top-0 z-40 flex border-b border-[#232838] bg-[#0f121a]/95 backdrop-blur-sm shadow-[0_4px_12px_rgba(0,0,0,0.35)]">
+                    <div className="sticky top-0 z-40 flex border-b border-[#242424] bg-[#0f0f0f]">
                       {visibleColumns.map((col) => {
                         const isSymbol = col.key === "symbol";
                         const isSorted = sortBy === col.key;
@@ -4876,34 +5087,32 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                               onClick={() => handleSort(col.key)}
                               title={
                                 col.type === "core" && col.shortTip
-                                  ? `${col.shortTip} — Click to toggle Descending (▼) / Ascending (▲)`
-                                  : `Click to sort by ${col.label} (${isSorted && sortDir === "desc" ? "Ascending ▲" : "Descending ▼"})`
+                                  ? `${col.shortTip} — Click to toggle Descending / Ascending`
+                                  : `Click to sort by ${col.label} (${isSorted && sortDir === "desc" ? "Ascending" : "Descending"})`
                               }
                               className={`group/hdr flex cursor-pointer select-none items-center whitespace-nowrap px-2.5 py-2 font-sans text-[10.5px] font-semibold uppercase tracking-[0.06em] transition-colors ${headerAccentClass(col.key)} ${
                                 isSymbol
-                                  ? "sticky left-0 z-40 justify-start border-r border-[#232838] bg-[#0f121a] text-left shadow-[6px_0_14px_rgba(0,0,0,0.55)]"
+                                  ? "sticky left-0 z-40 justify-start border-r border-[#242424] bg-[#0f0f0f] text-left"
                                   : "justify-end text-right"
                               } ${
                                 isSorted
-                                  ? "bg-cyan-500/15 text-cyan-100 border-b-2 border-b-cyan-400"
-                                  : "text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-100"
+                                  ? "border-b-2 border-b-[#e5e5e5] bg-[#141414] text-[#e5e5e5]"
+                                  : "text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]"
                               }`}
                               style={cellStyle(col.key)}
                             >
                               <span>{col.label}</span>
                               {isSorted ? (
-                                <span
-                                  className={`ml-1 inline-flex items-center rounded px-1 py-0.2 text-[9px] font-bold ${
-                                    sortDir === "desc"
-                                      ? "bg-cyan-500/25 text-cyan-300"
-                                      : "bg-amber-500/25 text-amber-300"
-                                  }`}
-                                >
-                                  {sortDir === "desc" ? "▼" : "▲"}
+                                <span className="ml-1 inline-flex items-center rounded bg-[#171717] px-1 py-0.5 text-[#e5e5e5]">
+                                  {sortDir === "desc" ? (
+                                    <ChevronDownIcon className="h-2.5 w-2.5" />
+                                  ) : (
+                                    <ChevronUpIcon className="h-2.5 w-2.5" />
+                                  )}
                                 </span>
                               ) : (
-                                <span className="ml-1 inline-block text-[9px] text-zinc-600 opacity-0 group-hover/hdr:opacity-100">
-                                  ⇅
+                                <span className="ml-1 inline-flex items-center text-[#525252] opacity-0 group-hover/hdr:opacity-100">
+                                  <ChevronDownIcon className="h-2.5 w-2.5" />
                                 </span>
                               )}
                             </div>
@@ -4913,7 +5122,7 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                               <div
                                 onClick={() => handleSort("changePct:1d")}
                                 title="24h price trend mini-sparkline — Click to sort by 24h Change %"
-                                className="cursor-pointer select-none whitespace-nowrap px-2.5 py-2 text-center text-[11px] font-semibold uppercase tracking-wider text-zinc-400 hover:bg-zinc-800/40 hover:text-zinc-100"
+                                className="cursor-pointer select-none whitespace-nowrap px-2.5 py-2 text-center font-sans text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#737373] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
                                 style={{ minWidth: "112px", width: "112px", flex: "0 0 112px" }}
                               >
                                 24H TREND
@@ -4924,487 +5133,480 @@ export default function Screener({ exchange = "mexc" }: { exchange?: ExchangeId 
                       })}
                     </div>
 
-                    {/* Virtualized Rows */}
-                    <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: "relative" }}>
-                      {(() => {
-                        const vItems = rowVirtualizer.getVirtualItems();
-                        const orderedItems =
-                          dockMode === "dropdown" && selectedSymbol
-                            ? [
-                                ...vItems.filter((v) => rows[v.index]?.symbol !== selectedSymbol),
-                                ...vItems.filter((v) => rows[v.index]?.symbol === selectedSymbol),
-                              ]
-                            : vItems;
-                        return orderedItems.map((virtualRow) => {
-                          const row = rows[virtualRow.index];
-                          if (!row) return null;
-                          const idx = virtualRow.index;
-                          const isSelected = selectedSymbol === row.symbol;
-                          const isInlineDropdown = dockMode === "dropdown" && isSelected;
-                          const flash = priceFlashes[row.symbol];
-                          const rowBg = isSelected
-                            ? "bg-[#10263a]"
-                            : idx % 2 === 0
-                              ? "bg-[#0a0c12]"
-                              : "bg-[#0e1119]";
+                    {/* Empty State when filters exclude all rows */}
+                    {rows.length === 0 ? (
+                      <div
+                        data-testid="screener-empty-state"
+                        className="sticky left-0 flex min-h-[280px] flex-col items-center justify-center px-4 py-12 text-center"
+                        style={{
+                          width: tableViewport.width > 0 ? `${tableViewport.width}px` : "100%",
+                        }}
+                      >
+                        <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-[#242424] bg-[#141414] text-[#737373]">
+                          <SearchIcon className="h-4 w-4" />
+                        </div>
+                        <h2 className="text-sm font-semibold text-[#e5e5e5]">No matching contracts found</h2>
+                        <p className="mt-1 max-w-md text-xs text-[#737373]">
+                          0 of {data?.rows.length ?? 0} {EXCHANGE_LABEL[exchange]} contracts match your active filters.
+                          {activeFilterReasons.length > 0 ? ` Active: ${activeFilterReasons.join(" • ")}` : ""}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={clearAllFilters}
+                          className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-[#383838] bg-[#141414] px-3 py-1.5 text-xs font-semibold text-[#e5e5e5] transition-colors hover:border-[#525252] hover:bg-[#171717]"
+                        >
+                          <RefreshIcon className="h-3.5 w-3.5" />
+                          <span>Reset all filters</span>
+                        </button>
+                      </div>
+                    ) : (
+                      /* Virtualized Rows */
+                      <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, position: "relative" }}>
+                        {(() => {
+                          const vItems = rowVirtualizer.getVirtualItems();
+                          const orderedItems =
+                            dockMode === "dropdown" && selectedSymbol
+                              ? [
+                                  ...vItems.filter((v) => rows[v.index]?.symbol !== selectedSymbol),
+                                  ...vItems.filter((v) => rows[v.index]?.symbol === selectedSymbol),
+                                ]
+                              : vItems;
+                          return orderedItems.map((virtualRow) => {
+                            const row = rows[virtualRow.index];
+                            if (!row) return null;
+                            const idx = virtualRow.index;
+                            const isSelected = selectedSymbol === row.symbol;
+                            const isInlineDropdown = dockMode === "dropdown" && isSelected;
+                            const flash = priceFlashes[row.symbol];
+                            const rowBg = isSelected ? "bg-[#141414]" : "bg-[#0a0a0a]";
 
-                          return (
-                            <div
-                              key={String(virtualRow.key)}
-                              data-index={virtualRow.index}
-                              data-inline-dropdown={isInlineDropdown ? "true" : undefined}
-                              ref={isInlineDropdown ? rowVirtualizer.measureElement : undefined}
-                              className="flex flex-col will-change-transform"
-                              style={{
-                                position: "absolute",
-                                top: 0,
-                                left: 0,
-                                right: 0,
-                                zIndex: isInlineDropdown ? 30 : 1,
-                                transform: `translate3d(0, ${virtualRow.start}px, 0)`,
-                              }}
-                            >
+                            return (
                               <div
-                                onClick={() => {
-                                  const nextDock = dockMode === "hidden" ? "dropdown" : dockMode;
-                                  if (dockMode === "hidden") setDockMode("dropdown");
-                                  const opening = selectedSymbol !== row.symbol;
-                                  setSelectedSymbol(opening ? row.symbol : null);
-                                  if (opening && nextDock === "dropdown" && tableBodyRef.current) {
-                                    const targetTop = Math.max(0, idx * 36 - 36);
-                                    window.requestAnimationFrame(() => {
-                                      tableBodyRef.current?.scrollTo({
-                                        top: targetTop,
-                                        behavior: "smooth",
-                                      });
-                                    });
-                                  }
-                                }}
-                                className={`group flex h-9 cursor-pointer items-center border-b ${rowBg} ${
-                                  isSelected
-                                    ? "border-cyan-500/30 shadow-[inset_3px_0_0_#22d3ee]"
-                                    : "border-[#141823]"
-                                } hover:bg-[#151b28]`}
-                              >
-                              {visibleColumns.map((col) => {
-                                if (col.type === "core") {
-                                  switch (col.key) {
-                                    case "symbol": {
-                                      const dispSym = toDisplaySymbol(exchange, row.symbol);
-                                      const isWatched = watchlistKeys.has(toWatchKey(exchange, row.symbol));
-                                      return (
-                                        <div key={col.key} className="contents">
-                                          <div
-                                            className={`sticky left-0 z-20 flex h-full items-center gap-1.5 border-r border-[#1c2130] px-2 font-sans font-semibold text-zinc-100 shadow-[6px_0_14px_rgba(0,0,0,0.45)] ${
-                                              isWatched ? "border-l-2 border-l-amber-400" : ""
-                                            } ${rowBg} group-hover:bg-[#151b28]`}
-                                            style={cellStyle(col.key)}
-                                          >
-                                            <span className="w-5 shrink-0 text-right text-[10px] font-medium text-zinc-600 tabular-nums">
-                                              {idx + 1}
-                                            </span>
-                                            <button
-                                              type="button"
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                toggleWatch(row.symbol);
-                                              }}
-                                              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border transition-all ${
-                                                isWatched
-                                                  ? "border-amber-400/80 bg-amber-500/25 text-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.3)] hover:bg-amber-500/35"
-                                                  : "border-zinc-700/80 bg-[#121622] text-zinc-400 hover:border-amber-400/60 hover:bg-amber-500/15 hover:text-amber-300"
-                                              }`}
-                                              title={isWatched ? "Starred / Pinned in Watchlist (Click to unstar)" : "Click to Star / Add to Watchlist"}
-                                              aria-label={isWatched ? `Remove ${dispSym} from watchlist` : `Add ${dispSym} to watchlist`}
-                                            >
-                                              <svg
-                                                className="h-3.5 w-3.5"
-                                                viewBox="0 0 24 24"
-                                                fill={isWatched ? "currentColor" : "none"}
-                                                stroke="currentColor"
-                                                strokeWidth="2"
-                                              >
-                                                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
-                                              </svg>
-                                            </button>
-                                            <TokenAvatar symbol={dispSym} iconUrl={row.iconUrl} />
-                                            <span
-                                              className={`min-w-0 truncate text-[13px] tracking-tight ${isSelected ? "text-cyan-100" : "text-zinc-50"}`}
-                                              title={dispSym}
-                                            >
-                                              {dispSym}
-                                            </span>
-                                            {isSelected && (
-                                              <span
-                                                className="shrink-0 rounded bg-cyan-500/25 px-1 py-0.2 text-[9px] font-bold text-cyan-200"
-                                                title="Click row to close chart"
-                                              >
-                                                ▴
-                                              </span>
-                                            )}
-                                            {row.isZeroFee && (
-                                              <span
-                                                className="rounded bg-emerald-500/15 px-1 py-0.2 text-[9px] font-bold text-emerald-300"
-                                                title="Zero Fee Contract"
-                                              >
-                                                0%
-                                              </span>
-                                            )}
-                                            {row.isNew && (
-                                              <span className="rounded bg-amber-500/20 px-1 py-0.2 text-[9px] font-bold text-amber-300">
-                                                NEW
-                                              </span>
-                                            )}
-                                            {!row.isNew && row.isHot && (
-                                              <span className="rounded bg-rose-500/20 px-1 py-0.2 text-[9px] font-bold text-rose-300">
-                                                HOT
-                                              </span>
-                                            )}
-                                          </div>
-
-                                          {/* Orion 24H TREND Sparkline Cell */}
-                                          {showSparkline && (
-                                            <div
-                                              className="flex h-full items-center justify-center px-2"
-                                              style={{ minWidth: "112px", width: "112px", flex: "0 0 112px" }}
-                                            >
-                                              <Sparkline24h
-                                                points={row.sparkline24h}
-                                                change24hPct={row.changePct["1d"]}
-                                                complete={row.sparklineComplete}
-                                              />
-                                            </div>
-                                          )}
-                                        </div>
-                                      );
-                                    }
-                                    case "price":
-                                      return (
-                                        <div
-                                          key={col.key}
-                                          className={`flex h-full items-center justify-end px-2.5 text-right font-semibold transition-colors duration-300 ${
-                                            flash === "up"
-                                              ? "bg-emerald-500/[0.16] text-emerald-200"
-                                              : flash === "down"
-                                                ? "bg-rose-500/[0.16] text-rose-200"
-                                                : "text-zinc-50"
-                                          }`}
-                                          style={cellStyle(col.key)}
-                                        >
-                                          <span className="num-dim mr-px">$</span>
-                                          {formatPrice(row.price, row.priceScale)}
-                                        </div>
-                                      );
-                                    case "rangePos24h": {
-                                      const pos = row.rangePos24h;
-                                      return (
-                                        <div
-                                          key={col.key}
-                                          className="flex items-center justify-end gap-1.5 px-2.5"
-                                          style={cellStyle(col.key)}
-                                        >
-                                          {pos !== null && pos !== undefined ? (
-                                            <>
-                                              <div className="h-1.5 w-10 overflow-hidden rounded-full bg-zinc-800">
-                                                <div
-                                                  className={`h-full rounded-full ${
-                                                    pos >= 80
-                                                      ? "bg-emerald-400"
-                                                      : pos <= 20
-                                                        ? "bg-rose-400"
-                                                        : "bg-cyan-400/80"
-                                                  }`}
-                                                  style={{ width: `${Math.max(4, Math.min(100, pos))}%` }}
-                                                />
-                                              </div>
-                                              <span
-                                                className={`w-8 text-right text-[11px] ${
-                                                  pos >= 85
-                                                    ? "text-emerald-300 font-semibold"
-                                                    : pos <= 15
-                                                      ? "text-rose-300 font-semibold"
-                                                      : "text-zinc-300"
-                                                }`}
-                                              >
-                                                {pos.toFixed(0)}%
-                                              </span>
-                                            </>
-                                          ) : (
-                                            <span className="text-zinc-500">-</span>
-                                          )}
-                                        </div>
-                                      );
-                                    }
-                                    case "oiUsd":
-                                      return (
-                                        <div key={col.key} className="px-2.5 text-right text-zinc-200" style={cellStyle(col.key)}>
-                                          {row.oiUsd === null ? "-" : `$${formatNumber(row.oiUsd)}`}
-                                        </div>
-                                      );
-                                    case "fundingRate1h": {
-                                      const f1h = row.fundingRate1h ?? row.funding / (row.fundingIntervalHours || 8);
-                                      const f1hPct = f1h * 100;
-                                      const extreme = Math.abs(f1hPct) >= 0.01;
-                                      return (
-                                        <div
-                                          key={col.key}
-                                          className={`px-2.5 text-right ${colorForSigned(f1hPct)} ${extreme ? "font-bold" : ""}`}
-                                          style={cellStyle(col.key)}
-                                          title={`Funding Cycle: ${row.fundingIntervalHours ?? 8}h (${formatFunding(row.funding)})`}
-                                        >
-                                          {formatFundingPerHour(f1h)}
-                                        </div>
-                                      );
-                                    }
-                                    case "funding": {
-                                      const fPct = row.funding * 100;
-                                      const extreme = Math.abs(fPct) >= 0.05;
-                                      return (
-                                        <div
-                                          key={col.key}
-                                          className={`px-2.5 text-right ${colorForSigned(fPct)} ${extreme ? "font-bold" : ""}`}
-                                          style={cellStyle(col.key)}
-                                        >
-                                          {formatFunding(row.funding)}
-                                        </div>
-                                      );
-                                    }
-                                    case "basisPct":
-                                      return (
-                                        <div
-                                          key={col.key}
-                                          className={`px-2.5 text-right ${colorForSigned(row.basisPct)}`}
-                                          style={cellStyle(col.key)}
-                                        >
-                                          {row.basisPct === null || row.basisPct === undefined
-                                            ? "-"
-                                            : formatPercent(row.basisPct)}
-                                        </div>
-                                      );
-                                    case "rvol": {
-                                      const rv = row.rvol;
-                                      return (
-                                        <div
-                                          key={col.key}
-                                          className={`flex h-full items-center justify-end px-2.5 text-right ${rvolClass(rv)}`}
-                                          style={cellStyle(col.key)}
-                                          title="Relative volume vs. average (1.0x = normal)"
-                                        >
-                                          {rv === null ? "—" : `${rv.toFixed(2)}x`}
-                                        </div>
-                                      );
-                                    }
-                                    case "ticks5m":
-                                      return (
-                                        <div key={col.key} className="px-2.5 text-right text-zinc-300" style={cellStyle(col.key)}>
-                                          {row.ticks5m === null ? "-" : formatNumber(row.ticks5m, 0)}
-                                        </div>
-                                      );
-                                    case "mcap":
-                                      return (
-                                        <div key={col.key} className="px-2.5 text-right text-zinc-300" style={cellStyle(col.key)}>
-                                          {row.mcap === null ? "-" : `$${formatNumber(row.mcap)}`}
-                                        </div>
-                                      );
-                                    case "oiToMcapPct":
-                                      return (
-                                        <div
-                                          key={col.key}
-                                          className={`px-2.5 text-right ${
-                                            (row.oiToMcapPct ?? 0) >= 15 ? "font-semibold text-amber-300" : "text-zinc-300"
-                                          }`}
-                                          style={cellStyle(col.key)}
-                                        >
-                                          {row.oiToMcapPct === null || row.oiToMcapPct === undefined
-                                            ? "-"
-                                            : `${row.oiToMcapPct.toFixed(1)}%`}
-                                        </div>
-                                      );
-                                    case "volToOi":
-                                      return (
-                                        <div
-                                          key={col.key}
-                                          className={`px-2.5 text-right ${
-                                            (row.volToOi ?? 0) >= 5 ? "font-semibold text-cyan-300" : "text-zinc-300"
-                                          }`}
-                                          style={cellStyle(col.key)}
-                                        >
-                                          {row.volToOi === null || row.volToOi === undefined
-                                            ? "-"
-                                            : `${row.volToOi.toFixed(1)}x`}
-                                        </div>
-                                      );
-                                    case "change7dPct":
-                                      return (
-                                        <div
-                                          key={col.key}
-                                          className={`px-2.5 text-right ${colorForSigned(row.change7dPct)}`}
-                                          style={cellStyle(col.key)}
-                                        >
-                                          {formatPercent(row.change7dPct)}
-                                        </div>
-                                      );
-                                    case "change30dPct":
-                                      return (
-                                        <div
-                                          key={col.key}
-                                          className={`px-2.5 text-right ${colorForSigned(row.change30dPct)}`}
-                                          style={cellStyle(col.key)}
-                                        >
-                                          {formatPercent(row.change30dPct)}
-                                        </div>
-                                      );
-                                  }
-                                }
-
-                                const value = getMetricValue(row, col.group, col.timeframe);
-                                const text = renderMetricValue(col.group, value);
-                                const isPctGroup = col.group === "changePct" || col.group === "oiChangePct";
-                                const heatClass = isPctGroup ? heatBgForPct(value) : "";
-                                const color =
-                                  col.group === "volume" || col.group === "trades"
-                                    ? "text-zinc-200"
-                                    : col.group === "volatility"
-                                      ? (value ?? 0) >= 0.35
-                                        ? "text-amber-300 font-medium"
-                                        : "text-zinc-300"
-                                      : isPctGroup && isNoisePct(value)
-                                        ? "text-zinc-500"
-                                        : colorForSigned(value);
-                                return (
-                                  <div
-                                    key={col.key}
-                                    className={`flex h-full items-center justify-end whitespace-nowrap px-2.5 text-right ${color} ${heatClass}`}
-                                    style={cellStyle(col.key)}
-                                  >
-                                    {text}
-                                  </div>
-                                );
-                              })}
-                            </div>
-
-                            {/* Inline Row Dropdown Chart (expands directly beneath the clicked ticker row and matches 100% of visible table width) */}
-                            {isInlineDropdown && (
-                              <div
-                                className="sticky left-0 z-30 border-b border-cyan-500/30 bg-[#07090f] p-2 shadow-2xl"
+                                key={String(virtualRow.key)}
+                                data-index={virtualRow.index}
+                                data-inline-dropdown={isInlineDropdown ? "true" : undefined}
+                                ref={isInlineDropdown ? rowVirtualizer.measureElement : undefined}
+                                className="flex flex-col will-change-transform"
                                 style={{
-                                  width:
-                                    tableViewport.width > 0
-                                      ? `${tableViewport.width}px`
-                                      : "calc(100vw - 28px)",
+                                  position: "absolute",
+                                  top: 0,
+                                  left: 0,
+                                  right: 0,
+                                  zIndex: isInlineDropdown ? 30 : 1,
+                                  transform: `translate3d(0, ${virtualRow.start}px, 0)`,
                                 }}
                               >
-                                {renderChartAndInspector()}
+                                <div
+                                  onClick={() => {
+                                    const nextDock = dockMode === "hidden" ? "dropdown" : dockMode;
+                                    if (dockMode === "hidden") setDockMode("dropdown");
+                                    const opening = selectedSymbol !== row.symbol;
+                                    setSelectedSymbol(opening ? row.symbol : null);
+                                    if (opening && nextDock === "dropdown" && tableBodyRef.current) {
+                                      const targetTop = Math.max(0, idx * ROW_HEIGHT - ROW_HEIGHT);
+                                      window.requestAnimationFrame(() => {
+                                        tableBodyRef.current?.scrollTo({
+                                          top: targetTop,
+                                          behavior: "smooth",
+                                        });
+                                      });
+                                    }
+                                  }}
+                                  className={`group flex h-[37px] cursor-pointer items-center border-b border-[#1a1a1a] ${rowBg} hover:bg-[#121212]`}
+                                >
+                                  {visibleColumns.map((col) => {
+                                    if (col.type === "core") {
+                                      switch (col.key) {
+                                        case "symbol": {
+                                          const dispSym = toDisplaySymbol(exchange, row.symbol);
+                                          const isWatched = watchlistKeys.has(toWatchKey(exchange, row.symbol));
+                                          const isCopied = copiedSymbol === row.symbol;
+                                          return (
+                                            <div key={col.key} className="contents">
+                                              <div
+                                                className={`sticky left-0 z-20 flex h-full items-center gap-[3px] border-l-2 border-r border-r-[#1a1a1a] px-1 font-sans font-semibold text-[#e5e5e5] sm:gap-1 sm:px-1.5 ${
+                                                  isSelected
+                                                    ? "border-l-[#e5e5e5]"
+                                                    : isWatched
+                                                      ? "border-l-[#f59e0b]"
+                                                      : "border-l-transparent"
+                                                } ${rowBg} group-hover:bg-[#121212]`}
+                                                style={cellStyle(col.key)}
+                                              >
+                                                <span
+                                                  className={`inline-flex w-[18px] shrink-0 items-center justify-end text-[10px] font-medium tabular-nums ${
+                                                    isSelected ? "text-[#e5e5e5]" : "text-[#737373]"
+                                                  }`}
+                                                  title={isSelected ? "Click row to close chart" : undefined}
+                                                >
+                                                  {isSelected ? <ChevronUpIcon className="h-3 w-3" /> : idx + 1}
+                                                </span>
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    toggleWatch(row.symbol);
+                                                  }}
+                                                  className={`flex h-5 w-[18px] shrink-0 items-center justify-center rounded transition-colors ${
+                                                    isWatched
+                                                      ? "text-[#f59e0b] hover:text-amber-300"
+                                                      : "text-[#525252] hover:text-[#a3a3a3]"
+                                                  }`}
+                                                  title={isWatched ? "Starred / Pinned in Watchlist (Click to unstar)" : "Click to Star / Add to Watchlist"}
+                                                  aria-label={isWatched ? `Remove ${dispSym} from watchlist` : `Add ${dispSym} to watchlist`}
+                                                >
+                                                  <StarIcon filled={isWatched} className="h-3.5 w-3.5" />
+                                                </button>
+                                                <TokenAvatar symbol={dispSym} iconUrl={row.iconUrl} />
+                                                <span
+                                                  className={`min-w-0 truncate text-[12.5px] tracking-tight sm:text-[13px] ${isSelected ? "text-white" : "text-[#e5e5e5]"}`}
+                                                  title={dispSym}
+                                                >
+                                                  {dispSym}
+                                                </span>
+                                                <button
+                                                  type="button"
+                                                  onClick={(e) => copyTicker(e, dispSym, row.symbol)}
+                                                  aria-label={`Copy ${dispSym} ticker`}
+                                                  title={isCopied ? "Copied" : `Copy ${dispSym}`}
+                                                  className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded transition-opacity ${
+                                                    isCopied
+                                                      ? "text-[#3ee0a1] opacity-100"
+                                                      : "text-[#737373] opacity-0 hover:bg-[#171717] hover:text-[#e5e5e5] group-hover:opacity-100 focus-visible:opacity-100"
+                                                  }`}
+                                                >
+                                                  {isCopied ? (
+                                                    <CheckIcon className="h-3 w-3" />
+                                                  ) : (
+                                                    <CopyIcon className="h-3 w-3" />
+                                                  )}
+                                                </button>
+                                                {(row.isZeroFee || row.isNew || row.isHot) && (
+                                                  <div className="ml-auto flex shrink-0 flex-col items-end justify-center gap-[2px]">
+                                                    {row.isZeroFee && (
+                                                      <span
+                                                        className="rounded border border-[#3ee0a1]/30 bg-[#3ee0a1]/10 px-1 py-px text-[8px] font-bold leading-none text-[#3ee0a1]"
+                                                        title="Zero Fee Contract"
+                                                      >
+                                                        0%
+                                                      </span>
+                                                    )}
+                                                    {row.isNew && (
+                                                      <span className="rounded border border-[#f59e0b]/35 bg-[#f59e0b]/15 px-1 py-px text-[8px] font-bold leading-none text-[#f59e0b]">
+                                                        NEW
+                                                      </span>
+                                                    )}
+                                                    {!row.isNew && row.isHot && (
+                                                      <span className="rounded border border-[#ff6b81]/35 bg-[#ff6b81]/15 px-1 py-px text-[8px] font-bold leading-none text-[#ff6b81]">
+                                                        HOT
+                                                      </span>
+                                                    )}
+                                                  </div>
+                                                )}
+                                                {isCopied && (
+                                                  <span
+                                                    role="status"
+                                                    className="pointer-events-none absolute right-1.5 top-1/2 z-30 -translate-y-1/2 whitespace-nowrap rounded border border-[#3ee0a1]/40 bg-[#141414] px-1.5 py-0.5 text-[9.5px] font-semibold leading-none text-[#3ee0a1]"
+                                                  >
+                                                    Copied
+                                                  </span>
+                                                )}
+                                              </div>
+
+                                              {/* Orion 24H TREND Sparkline Cell */}
+                                              {showSparkline && (
+                                                <div
+                                                  className="flex h-full items-center justify-center px-2"
+                                                  style={{ minWidth: "112px", width: "112px", flex: "0 0 112px" }}
+                                                >
+                                                  <Sparkline24h
+                                                    points={row.sparkline24h}
+                                                    change24hPct={row.changePct["1d"]}
+                                                    complete={row.sparklineComplete}
+                                                  />
+                                                </div>
+                                              )}
+                                            </div>
+                                          );
+                                        }
+                                        case "price": {
+                                          const formatted = formatPriceDisplay(row.price, row.priceScale);
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className={`flex h-full items-center justify-end px-2.5 text-right font-semibold transition-colors duration-300 ${
+                                                flash === "up"
+                                                  ? "flash-up"
+                                                  : flash === "down"
+                                                    ? "flash-down"
+                                                    : "text-[#e5e5e5]"
+                                              }`}
+                                              style={cellStyle(col.key)}
+                                            >
+                                              {formatted.startsWith("$") ? (
+                                                <>
+                                                  <span className="num-dim mr-px">$</span>
+                                                  {formatted.slice(1)}
+                                                </>
+                                              ) : (
+                                                formatted
+                                              )}
+                                            </div>
+                                          );
+                                        }
+                                        case "rangePos24h": {
+                                          const pos = row.rangePos24h;
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className="flex h-full items-center justify-end gap-1.5 px-2.5"
+                                              style={cellStyle(col.key)}
+                                            >
+                                              {pos !== null && pos !== undefined ? (
+                                                <>
+                                                  <div className="h-1.5 w-10 overflow-hidden rounded-full bg-[#1a1a1a]">
+                                                    <div
+                                                      className={`h-full rounded-full ${
+                                                        pos >= 80
+                                                          ? "bg-[#3ee0a1]"
+                                                          : pos <= 20
+                                                            ? "bg-[#ff6b81]"
+                                                            : "bg-[#a3a3a3]"
+                                                      }`}
+                                                      style={{ width: `${Math.max(4, Math.min(100, pos))}%` }}
+                                                    />
+                                                  </div>
+                                                  <span
+                                                    className={`w-8 text-right text-[11px] ${
+                                                      pos >= 85
+                                                        ? "font-semibold text-[#3ee0a1]"
+                                                        : pos <= 15
+                                                          ? "font-semibold text-[#ff6b81]"
+                                                          : "text-[#a3a3a3]"
+                                                    }`}
+                                                  >
+                                                    {pos.toFixed(0)}%
+                                                  </span>
+                                                </>
+                                              ) : (
+                                                <span className="text-[#737373]">—</span>
+                                              )}
+                                            </div>
+                                          );
+                                        }
+                                        case "oiUsd":
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className="flex h-full items-center justify-end px-2.5 text-right text-[#e5e5e5]"
+                                              style={cellStyle(col.key)}
+                                            >
+                                              {row.oiUsd === null ? "—" : `$${formatNumber(row.oiUsd)}`}
+                                            </div>
+                                          );
+                                        case "fundingRate1h": {
+                                          const f1h = row.fundingRate1h ?? row.funding / (row.fundingIntervalHours || 8);
+                                          const f1hPct = f1h * 100;
+                                          const extreme = Math.abs(f1hPct) >= 0.01;
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className={`flex h-full items-center justify-end px-2.5 text-right ${
+                                                isNeutralFunding(f1h)
+                                                  ? "text-[#737373]"
+                                                  : `${colorForSigned(f1hPct)} ${extreme ? "font-bold" : ""}`
+                                              }`}
+                                              style={cellStyle(col.key)}
+                                              title={`Funding Cycle: ${row.fundingIntervalHours ?? 8}h (${formatFunding(row.funding)})`}
+                                            >
+                                              {formatFundingPerHour(f1h)}
+                                            </div>
+                                          );
+                                        }
+                                        case "funding": {
+                                          const fPct = row.funding * 100;
+                                          const extreme = Math.abs(fPct) >= 0.05;
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className={`flex h-full items-center justify-end px-2.5 text-right ${
+                                                isNeutralFunding(row.funding)
+                                                  ? "text-[#737373]"
+                                                  : `${colorForSigned(fPct)} ${extreme ? "font-bold" : ""}`
+                                              }`}
+                                              style={cellStyle(col.key)}
+                                            >
+                                              {formatFunding(row.funding)}
+                                            </div>
+                                          );
+                                        }
+                                        case "basisPct":
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className={`flex h-full items-center justify-end px-2.5 text-right ${colorForSigned(row.basisPct)}`}
+                                              style={cellStyle(col.key)}
+                                            >
+                                              {row.basisPct === null || row.basisPct === undefined
+                                                ? "—"
+                                                : formatPercent(row.basisPct)}
+                                            </div>
+                                          );
+                                        case "rvol": {
+                                          const rv = row.rvol;
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className={`flex h-full items-center justify-end px-2.5 text-right ${rvolClass(rv)}`}
+                                              style={cellStyle(col.key)}
+                                              title="Relative volume vs. average (1.0x = normal)"
+                                            >
+                                              {rv === null ? "—" : `${rv.toFixed(2)}x`}
+                                            </div>
+                                          );
+                                        }
+                                        case "ticks5m":
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className="flex h-full items-center justify-end px-2.5 text-right text-[#a3a3a3]"
+                                              style={cellStyle(col.key)}
+                                            >
+                                              {row.ticks5m === null ? "—" : formatNumber(row.ticks5m, 0)}
+                                            </div>
+                                          );
+                                        case "mcap":
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className="flex h-full items-center justify-end px-2.5 text-right text-[#a3a3a3]"
+                                              style={cellStyle(col.key)}
+                                            >
+                                              {row.mcap === null ? "—" : `$${formatNumber(row.mcap)}`}
+                                            </div>
+                                          );
+                                        case "oiToMcapPct":
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className={`flex h-full items-center justify-end px-2.5 text-right ${
+                                                (row.oiToMcapPct ?? 0) >= 15 ? "font-semibold text-[#f59e0b]" : "text-[#a3a3a3]"
+                                              }`}
+                                              style={cellStyle(col.key)}
+                                            >
+                                              {row.oiToMcapPct === null || row.oiToMcapPct === undefined
+                                                ? "—"
+                                                : `${row.oiToMcapPct.toFixed(1)}%`}
+                                            </div>
+                                          );
+                                        case "volToOi":
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className={`flex h-full items-center justify-end px-2.5 text-right ${
+                                                (row.volToOi ?? 0) >= 5 ? "font-semibold text-[#e5e5e5]" : "text-[#a3a3a3]"
+                                              }`}
+                                              style={cellStyle(col.key)}
+                                            >
+                                              {row.volToOi === null || row.volToOi === undefined
+                                                ? "—"
+                                                : `${row.volToOi.toFixed(1)}x`}
+                                            </div>
+                                          );
+                                        case "change7dPct":
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className={`flex h-full items-center justify-end px-2.5 text-right ${colorForSigned(row.change7dPct)}`}
+                                              style={cellStyle(col.key)}
+                                            >
+                                              {formatPercent(row.change7dPct)}
+                                            </div>
+                                          );
+                                        case "change30dPct":
+                                          return (
+                                            <div
+                                              key={col.key}
+                                              className={`flex h-full items-center justify-end px-2.5 text-right ${colorForSigned(row.change30dPct)}`}
+                                              style={cellStyle(col.key)}
+                                            >
+                                              {formatPercent(row.change30dPct)}
+                                            </div>
+                                          );
+                                      }
+                                    }
+
+                                    const value = getMetricValue(row, col.group, col.timeframe);
+                                    const text = renderMetricValue(col.group, value);
+                                    const isPctGroup = col.group === "changePct" || col.group === "oiChangePct";
+                                    const heatClass = isPctGroup ? heatBgForPct(value) : "";
+                                    const color =
+                                      col.group === "volume" || col.group === "trades"
+                                        ? "text-[#e5e5e5]"
+                                        : col.group === "volatility"
+                                          ? (value ?? 0) >= 0.35
+                                            ? "font-medium text-[#f59e0b]"
+                                            : "text-[#a3a3a3]"
+                                          : isPctGroup && isNoisePct(value)
+                                            ? "text-[#737373]"
+                                            : colorForSigned(value);
+                                    return (
+                                      <div
+                                        key={col.key}
+                                        className={`flex h-full items-center justify-end whitespace-nowrap px-2.5 text-right ${color} ${heatClass}`}
+                                        style={cellStyle(col.key)}
+                                      >
+                                        {text}
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+
+                                {/* Inline Row Dropdown Chart */}
+                                {isInlineDropdown && (
+                                  <div
+                                    className="sticky left-0 z-30 border-b border-[#242424] bg-[#0a0a0a] p-2"
+                                    style={{
+                                      width:
+                                        tableViewport.width > 0
+                                          ? `${tableViewport.width}px`
+                                          : "calc(100vw - 28px)",
+                                    }}
+                                  >
+                                    {renderChartAndInspector()}
+                                  </div>
+                                )}
                               </div>
-                            )}
-                          </div>
-                        );
-                      });
-                      })()}
-                    </div>
+                            );
+                          });
+                        })()}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Orion-Style Bottom Horizontal Scrollbar Track & Draggable Slider Bar */}
-                <div className="sticky bottom-0 z-40 flex items-center gap-2 border-t border-[#1f2637] bg-[#080a10]/95 px-2.5 py-1.5 backdrop-blur-sm select-none">
-                  <button
-                    type="button"
-                    onClick={() => nudgeTableScroll(-420)}
-                    className="flex h-5 w-6 shrink-0 items-center justify-center rounded border border-cyan-500/30 bg-cyan-500/10 text-[10px] font-bold text-cyan-300 transition-colors hover:border-cyan-400 hover:bg-cyan-500/20"
-                    title="Scroll table left"
-                  >
-                    ◄
-                  </button>
-
-                  {/* Full-Width Interactive Scrollbar Track + Draggable Thumb (Matches Screenshot) */}
-                  <div
-                    ref={hScrollTrackRef}
-                    onMouseDown={(e) => {
-                      if (e.target === hScrollThumbRef.current) return;
-                      const track = hScrollTrackRef.current;
-                      const thumb = hScrollThumbRef.current;
-                      const el = tableBodyRef.current;
-                      if (!track || !thumb || !el) return;
-                      const rect = track.getBoundingClientRect();
-                      const clickX = e.clientX - rect.left - thumb.clientWidth / 2;
-                      const movable = Math.max(1, track.clientWidth - thumb.clientWidth);
-                      const ratio = Math.max(0, Math.min(1, clickX / movable));
-                      el.scrollLeft = ratio * Math.max(0, el.scrollWidth - el.clientWidth);
-                      syncHorizontalSliderDOM();
-                      hDragRef.current = {
-                        active: true,
-                        startX: e.clientX,
-                        startScrollLeft: el.scrollLeft,
-                        movablePx: movable,
-                      };
-                    }}
-                    className="relative h-3.5 flex-1 cursor-pointer overflow-hidden rounded-full border border-[#252d42] bg-[#07090e] shadow-inner"
-                    title="Click or drag to slide table columns left and right"
-                  >
-                    <div
-                      ref={hScrollThumbRef}
-                      onMouseDown={(e) => {
-                        e.stopPropagation();
-                        const el = tableBodyRef.current;
-                        const track = hScrollTrackRef.current;
-                        const thumb = hScrollThumbRef.current;
-                        if (!el || !track || !thumb) return;
-                        hDragRef.current = {
-                          active: true,
-                          startX: e.clientX,
-                          startScrollLeft: el.scrollLeft,
-                          movablePx: Math.max(1, track.clientWidth - thumb.clientWidth),
-                        };
-                      }}
-                      className="absolute left-0 top-0 flex h-full w-48 cursor-grab items-center justify-center rounded-full border border-cyan-400/50 bg-gradient-to-r from-cyan-500/40 via-cyan-400/60 to-cyan-500/40 shadow-[0_0_10px_rgba(34,211,238,0.25)] transition-colors hover:from-cyan-400/60 hover:via-cyan-300/80 hover:to-cyan-400/60 active:cursor-grabbing will-change-transform"
-                    >
-                      <span className="h-1 w-6 rounded-full bg-cyan-100/80" />
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => nudgeTableScroll(420)}
-                    className="flex h-5 w-6 shrink-0 items-center justify-center rounded border border-cyan-500/30 bg-cyan-500/10 text-[10px] font-bold text-cyan-300 transition-colors hover:border-cyan-400 hover:bg-cyan-500/20"
-                    title="Scroll table right"
-                  >
-                    ►
-                  </button>
-
-                  {/* Compact Precision Range Slider */}
-                  <div className="hidden items-center gap-1.5 border-l border-[#1c2232] pl-2 sm:flex">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Slide</span>
-                    <input
-                      ref={bottomSliderRef}
-                      type="range"
-                      min={0}
-                      max={1000}
-                      defaultValue={0}
-                      onChange={(e) => setTableScrollRatio(Number(e.target.value))}
-                      className="h-1.5 w-28 cursor-ew-resize appearance-none rounded-full bg-zinc-800 accent-cyan-400"
-                      aria-label="Slide table horizontally"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between border-t border-[#191d28] bg-[#0a0c12] px-3 py-1.5 text-[11px] text-zinc-500">
-                  <span>
-                    Showing <strong className="text-zinc-300">{rows.length}</strong> of{" "}
+                {/* Compact Bottom Status Bar */}
+                <div className="flex shrink-0 flex-wrap items-center justify-between border-t border-[#1a1a1a] bg-[#0f0f0f] px-3 py-1.5 text-[11px] text-[#737373]">
+                  <span className="tabular-nums">
+                    Showing <strong className="text-[#e5e5e5]">{rows.length}</strong> of{" "}
                     {data?.totalContracts ?? data?.rows.length ?? 0} {EXCHANGE_LABEL[exchange]} contracts
                     {hideAllTradFi ? " (Pure Crypto — TradFi Off)" : hideUsStocks ? " (US Stocks Off)" : ""}
                   </span>
                   <span>
-                    Tip: Click any ticker row to {dockMode === "dropdown" ? "drop down" : "open"} its chart (click again or press Esc to close)
+                    Tip: Press <kbd className="rounded border border-[#242424] bg-[#141414] px-1 font-mono text-[10px] text-[#a3a3a3]">/</kbd> to search, or click any row to{" "}
+                    {dockMode === "dropdown" ? "drop down" : "open"} its chart (Esc to close)
                   </span>
                 </div>
               </div>
 
               {/* Right Split Docked Chart & Inspector (Only rendered when a ticker is clicked) */}
               {dockMode === "right" && chartWidthMode !== "max" && selectedSymbol && (
-                <div className="sticky top-[135px] h-fit">{renderChartAndInspector()}</div>
+                <div className="terminal-scrollbar min-h-0 overflow-y-auto xl:max-h-full">
+                  {renderChartAndInspector()}
+                </div>
               )}
             </div>
-          </>
+          </div>
         )}
       </div>
     </div>

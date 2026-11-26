@@ -1,13 +1,37 @@
 @import "tailwindcss";
 
 :root {
-  --background: #06080d;
-  --foreground: #e4e4e7;
+  color-scheme: dark;
+
+  /* Orion 3-Tier Neutral Dark Surfaces */
+  --bg-canvas: #0a0a0a;
+  --bg-surface: #0f0f0f;
+  --bg-elevated: #141414;
+  --bg-hover: #121212;
+  --bg-control-hover: #171717;
+
+  /* Crisp 1px Structural Borders */
+  --border-subtle: #1a1a1a;
+  --border-default: #242424;
+  --border-focus: #383838;
+
+  /* Neutral Text Hierarchy */
+  --text-primary: #e5e5e5;
+  --text-secondary: #a3a3a3;
+  --text-muted: #737373;
+
+  /* Semantic Telemetry Colors (reserved for market deltas, status & alerts) */
+  --up: #00ff88;
+  --up-soft: #3ee0a1;
+  --down: #ff4466;
+  --down-soft: #ff6b81;
+  --warn: #f59e0b;
+
+  /* Legacy Aliases & Font Stack */
+  --background: var(--bg-canvas);
+  --foreground: var(--text-primary);
   --font-sans: var(--font-inter), 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: var(--font-jetbrains), 'JetBrains Mono', 'SF Mono', 'Fira Code', 'Monaco', ui-monospace, monospace;
-  /* Softer, lower-glare up/down colors for long reading sessions on dark backgrounds */
-  --up: #3ee0a1;
-  --down: #ff6b81;
 }
 
 * {
@@ -15,8 +39,8 @@
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
   font-family: var(--font-sans);
   letter-spacing: -0.006em;
   /* Inter: open digits, disambiguated l/I/1 */
@@ -43,39 +67,69 @@ body {
 
 /* Muted currency / unit prefixes inside numeric cells */
 .num-dim {
-  color: rgb(113 113 122 / 0.9);
+  color: var(--text-muted);
   font-weight: 400;
 }
 
+/* Low-glare live tick flash utilities */
+.flash-up {
+  background-color: rgba(0, 255, 136, 0.1);
+  color: var(--up-soft);
+}
+
+.flash-down {
+  background-color: rgba(255, 68, 102, 0.1);
+  color: var(--down-soft);
+}
+
+/* Sleek 6px terminal scrollbar utility + global scrollbar */
+.terminal-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #262626 #0a0a0a;
+}
+
+.terminal-scrollbar::-webkit-scrollbar,
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
+.terminal-scrollbar::-webkit-scrollbar-track,
 ::-webkit-scrollbar-track {
-  background: #080a10;
+  background: #0a0a0a;
 }
 
+.terminal-scrollbar::-webkit-scrollbar-thumb,
 ::-webkit-scrollbar-thumb {
-  background: #262c3d;
-  border-radius: 4px;
-  border: 2px solid #080a10;
+  background: #262626;
+  border-radius: 9999px;
 }
 
+.terminal-scrollbar::-webkit-scrollbar-thumb:hover,
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a4360;
+  background: #3a3a3a;
 }
 
+.terminal-scrollbar::-webkit-scrollbar-corner,
 ::-webkit-scrollbar-corner {
-  background: #080a10;
+  background: #0a0a0a;
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 ::selection {
-  background: rgba(34, 211, 238, 0.25);
-  color: #f4f4f5;
+  background: rgba(229, 229, 229, 0.18);
+  color: #fafafa;
 }
 
 :focus-visible {
-  outline: 2px solid rgba(34, 211, 238, 0.6);
+  outline: 1.5px solid #525252;
   outline-offset: 1px;
 }

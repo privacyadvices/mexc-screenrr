@@ -6,7 +6,7 @@ import type { ExchangeId } from "@/lib/exchange";
 const ScreenerNoSSR = dynamic(() => import("@/components/Screener"), {
   ssr: false,
   loading: () => (
-    <div className="min-h-screen bg-[#08090d] text-zinc-400 flex items-center justify-center">
+    <div className="min-h-dvh bg-[#0a0a0a] text-[#a3a3a3] flex items-center justify-center text-sm">
       Loading screener...
     </div>
   ),

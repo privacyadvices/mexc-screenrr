@@ -4,17 +4,29 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LEAK_LABELS,
+  type HoldTimeAnalysis,
   type JournalAiInsights,
   type JournalPayload,
   type JournalRangeKey,
   type LeakBucket,
   type LeakFlag,
-  type SymbolStats,
   type PeriodComparison,
-  type HoldTimeAnalysis,
+  type SymbolStats,
   type TradeChartPayload,
   type TradeRecord,
 } from "@/lib/journal";
+import { formatPriceDisplay } from "@/lib/screener";
+import { ExchangeBadgeIcon } from "@/components/OrionModals";
+import {
+  BoltIcon,
+  ChartIcon,
+  ExternalLinkIcon,
+  MonitorIcon,
+  RefreshIcon,
+  SearchIcon,
+  SparklesIcon,
+  StarIcon,
+} from "@/components/TerminalIcons";
 
 const RANGE_OPTIONS: { key: JournalRangeKey; label: string }[] = [
   { key: "24h", label: "24h" },
@@ -36,8 +48,19 @@ type ExtendedJournalPayload = JournalPayload & {
 };
 
 function money(n: number): string {
+  if (!Number.isFinite(n) || Math.abs(n) < 0.005) return "0.00 USDT";
   const sign = n > 0 ? "+" : "";
   return `${sign}${n.toFixed(2)} USDT`;
+}
+
+function pnlColor(v: number): string {
+  if (!Number.isFinite(v) || Math.abs(v) < 0.005) return "text-[#a3a3a3]";
+  return v > 0 ? "text-[#3ee0a1]" : "text-[#ff6b81]";
+}
+
+function pnlBarBg(v: number): string {
+  if (!Number.isFinite(v) || Math.abs(v) < 0.005) return "bg-[#525252]";
+  return v > 0 ? "bg-[#3ee0a1]/70" : "bg-[#ff6b81]/70";
 }
 
 function dt(ts: number): string {
@@ -45,9 +68,9 @@ function dt(ts: number): string {
 }
 
 function sideColor(side: TradeRecord["side"]): string {
-  if (side === "long") return "text-emerald-300";
-  if (side === "short") return "text-rose-300";
-  return "text-zinc-400";
+  if (side === "long") return "text-[#3ee0a1]";
+  if (side === "short") return "text-[#ff6b81]";
+  return "text-[#a3a3a3]";
 }
 
 function parseSymbolForTv(symbol: string): string {
@@ -66,35 +89,36 @@ function minMax(values: number[]): { min: number; max: number } {
   return { min, max };
 }
 
+const DRILLDOWN_W = 950;
+const DRILLDOWN_H = 320;
+const DRILLDOWN_PAD_X = 68;
+const DRILLDOWN_PAD_Y = 24;
+
 function chartPolyline(points: TradeChartPayload["points"], w: number, h: number): string {
-  const padX = 40;
-  const padY = 20;
   const { min, max } = minMax(points.map((p) => p.close));
-  const xRange = w - padX * 2;
-  const yRange = h - padY * 2;
+  const xRange = w - DRILLDOWN_PAD_X - 24;
+  const yRange = h - DRILLDOWN_PAD_Y * 2;
   const range = max - min || 1;
   return points
     .map((p, i) => {
-      const x = padX + (i / Math.max(1, points.length - 1)) * xRange;
-      const y = padY + (1 - (p.close - min) / range) * yRange;
+      const x = DRILLDOWN_PAD_X + (i / Math.max(1, points.length - 1)) * xRange;
+      const y = DRILLDOWN_PAD_Y + (1 - (p.close - min) / range) * yRange;
       return `${x.toFixed(2)},${y.toFixed(2)}`;
     })
     .join(" ");
 }
 
 function markerY(price: number, min: number, max: number, h: number): number {
-  const padY = 20;
-  const yRange = h - padY * 2;
+  const yRange = h - DRILLDOWN_PAD_Y * 2;
   const range = max - min || 1;
-  return padY + (1 - (price - min) / range) * yRange;
+  return DRILLDOWN_PAD_Y + (1 - (price - min) / range) * yRange;
 }
 
 function markerX(timestamp: number, start: number, end: number, w: number): number {
-  const padX = 40;
-  const xRange = w - padX * 2;
+  const xRange = w - DRILLDOWN_PAD_X - 24;
   const range = Math.max(1, end - start);
   const ratio = Math.min(1, Math.max(0, (timestamp - start) / range));
-  return padX + ratio * xRange;
+  return DRILLDOWN_PAD_X + ratio * xRange;
 }
 
 function leakDisplay(flags: LeakFlag[]): string {
@@ -123,6 +147,182 @@ function exportToCsv(trades: TradeRecord[], filename: string) {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+// Statistical helpers mirroring src/lib/server/journalAi.ts for genuine client-side AI insights
+function round3(n: number): number {
+  return Math.round(n * 1000) / 1000;
+}
+
+function erfApprox(x: number): number {
+  const sign = x < 0 ? -1 : 1;
+  const abs = Math.abs(x);
+  const p = 0.3275911;
+  const a1 = 0.254829592;
+  const a2 = -0.284496736;
+  const a3 = 1.421413741;
+  const a4 = -1.453152027;
+  const a5 = 1.061405429;
+  const t = 1 / (1 + p * abs);
+  const y = 1 - (((((a5 * t + a4) * t + a3) * t + a2) * t + a1) * t * Math.exp(-abs * abs));
+  return sign * y;
+}
+
+function normalCdf(z: number): number {
+  return 0.5 * (1 + erfApprox(z / Math.sqrt(2)));
+}
+
+function corrAndPvalue(x: number[], y: number[]): { r: number; p: number } {
+  const n = Math.min(x.length, y.length);
+  if (n < 5) return { r: 0, p: 1 };
+
+  const mx = x.reduce((a, b) => a + b, 0) / n;
+  const my = y.reduce((a, b) => a + b, 0) / n;
+  let num = 0;
+  let dx2 = 0;
+  let dy2 = 0;
+  for (let i = 0; i < n; i += 1) {
+    const dx = x[i] - mx;
+    const dy = y[i] - my;
+    num += dx * dy;
+    dx2 += dx * dx;
+    dy2 += dy * dy;
+  }
+  if (!dx2 || !dy2) return { r: 0, p: 1 };
+  const r = num / Math.sqrt(dx2 * dy2);
+  const z = Math.abs(r) * Math.sqrt(Math.max(1, n - 3));
+  const p = Math.max(0.0001, 2 * (1 - normalCdf(z)));
+  return { r, p };
+}
+
+function computeClientAiInsights(payload: ExtendedJournalPayload): JournalAiInsights {
+  const flaggedLeaks = payload.overview.leakBuckets
+    .filter((b) => b.tradeCount > 0)
+    .sort((a, b) => a.grossPnl - b.grossPnl);
+  const sortedLeaks = [...payload.overview.leakBuckets].sort((a, b) => a.grossPnl - b.grossPnl);
+  const worstLeak = flaggedLeaks[0] ?? sortedLeaks[0];
+
+  const tradesByTime = [...payload.trades].sort((a, b) => a.closeTime - b.closeTime);
+  type StreakType = "win" | "loss" | "none";
+  let streakLength = 0;
+  let streakType: StreakType = "none";
+  for (const t of tradesByTime) {
+    if (t.realizedPnl > 0) {
+      if (streakType === "win") streakLength += 1;
+      else {
+        streakType = "win";
+        streakLength = 1;
+      }
+    } else if (t.realizedPnl < 0) {
+      if (streakType === "loss") streakLength += 1;
+      else {
+        streakType = "loss";
+        streakLength = 1;
+      }
+    } else {
+      streakLength = 0;
+      streakType = "none";
+    }
+  }
+
+  const totalHold = tradesByTime.reduce((a, t) => a + t.holdMinutes, 0);
+  const avgHoldTime = tradesByTime.length ? totalHold / tradesByTime.length : 0;
+
+  const halfIdx = Math.floor(tradesByTime.length / 2);
+  const firstHalf = tradesByTime.slice(0, halfIdx);
+  const secondHalf = tradesByTime.slice(halfIdx);
+  const firstPnL = firstHalf.reduce((a, t) => a + t.realizedPnl, 0);
+  const secondPnL = secondHalf.reduce((a, t) => a + t.realizedPnl, 0);
+  const trendPercent = firstPnL ? ((secondPnL - firstPnL) / Math.abs(firstPnL)) * 100 : 0;
+  const trendDirection: "improving" | "degrading" | "stable" =
+    trendPercent > 10 ? "improving" : trendPercent < -10 ? "degrading" : "stable";
+
+  const byDay = new Map<string, { losses: number; entries: number }>();
+  for (const t of payload.trades) {
+    const day = new Date(t.closeTime).toISOString().slice(0, 10);
+    const row = byDay.get(day) ?? { losses: 0, entries: 0 };
+    row.entries += 1;
+    if (t.realizedPnl < 0) row.losses += 1;
+    byDay.set(day, row);
+  }
+
+  const losses: number[] = [];
+  const entries: number[] = [];
+  for (const row of byDay.values()) {
+    losses.push(row.losses);
+    entries.push(row.entries);
+  }
+  const { r, p } = corrAndPvalue(losses, entries);
+  const tradesAnalyzed = payload.overview.tradeCount;
+  const significant = p < 0.05 && tradesAnalyzed >= 5;
+  const confidence: JournalAiInsights["confidence"] =
+    tradesAnalyzed >= 30 && significant ? "high" : tradesAnalyzed >= 5 ? "medium" : "low";
+
+  const hasActiveLeak = Boolean(worstLeak && worstLeak.tradeCount > 0);
+  const leakLabel = worstLeak?.label ?? "Behavioral leak";
+  const topLeakTitle = !tradesAnalyzed
+    ? "No Trade Data"
+    : hasActiveLeak
+      ? `${leakLabel} Spike`
+      : "Disciplined Execution";
+
+  const statement = !tradesAnalyzed
+    ? "No closed trades in current session."
+    : hasActiveLeak && worstLeak
+      ? `Observed ${worstLeak.tradeCount} ${leakLabel.toLowerCase()} trade${worstLeak.tradeCount === 1 ? "" : "s"} totaling ${money(worstLeak.grossPnl)} (${payload.overview.winRate.toFixed(1)}% win rate across ${tradesAnalyzed} trades).`
+      : `No behavioral leak flags triggered across ${tradesAnalyzed} trades (${payload.overview.winRate.toFixed(1)}% win rate, net ${money(payload.overview.netPnl)}).`;
+
+  const streakText =
+    streakType === "none" ? "0x flat" : `${streakLength}x ${streakType}`;
+  const roundedTrend = round3(trendPercent);
+  const holdThreshold = Math.max(15, Math.round(avgHoldTime * 0.5));
+
+  return {
+    title: topLeakTitle,
+    confidence,
+    whatWeFound: {
+      statement,
+      pValueText: p < 0.001 ? "<0.001" : p.toFixed(3),
+      significant,
+      effectSizeText: round3(r).toFixed(3),
+    },
+    whyItMatters: `Current streak: ${streakText}. Trend: ${trendDirection} (${roundedTrend > 0 ? "+" : ""}${roundedTrend}%). Avg hold: ${avgHoldTime.toFixed(1)}m.`,
+    psychology: {
+      biasName: hasActiveLeak ? "Action Bias + Streak Blindness" : "Process Adherence",
+      explanation:
+        streakType === "loss"
+          ? `Active ${streakLength}-trade loss streak increases loss-aversion risk and impulsive re-entries.`
+          : streakType === "win"
+            ? `Active ${streakLength}-trade win streak can mask position-sizing drift after wins.`
+            : "Neutral streak state; maintain fixed risk and cooldown rules.",
+      reference: "Kahneman (2011), behavioral economics",
+    },
+    whatToDo: {
+      primaryAction: {
+        title:
+          streakType === "loss" || hasActiveLeak
+            ? "Reset: 45min cooldown"
+            : `Hold: ${holdThreshold}m minimum`,
+        description:
+          streakType === "loss" || hasActiveLeak
+            ? `Filter ${leakLabel.toLowerCase()} trades and enforce a 45min cooldown after any red trade.`
+            : `Maintain at least ${holdThreshold}m setup maturation before closing positions.`,
+        cta: hasActiveLeak ? `Inspect ${leakLabel}` : "Inspect Trades",
+      },
+      secondaryAction: {
+        title: trendDirection === "degrading" ? "Reduce size 50%" : "Review Losing Trades",
+        description:
+          trendDirection === "degrading"
+            ? "Second-half expectancy is degrading. Cut size by 50% and review recent losses."
+            : "Audit losing executions to keep session drawdown below -2R.",
+        cta: "Filter Losses",
+      },
+    },
+    basis: {
+      tradesAnalyzed,
+      minimumRequired: 30,
+    },
+  };
 }
 
 function evaluateTradesClientSide(rawTrades: TradeRecord[], rangeKey: JournalRangeKey, labelNote: string): ExtendedJournalPayload {
@@ -400,6 +600,7 @@ function generateSampleTrades(): TradeRecord[] {
 }
 
 export default function JournalPage() {
+  const [mounted, setMounted] = useState(false);
   const [data, setData] = useState<ExtendedJournalPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -411,8 +612,8 @@ export default function JournalPage() {
     return "all";
   });
   const [activeSymbol, setActiveSymbol] = useState("");
-  const [activeSide, setActiveSide] = useState<typeof SIDE_OPTIONS[number]>("all");
-  const [activeOutcome, setActiveOutcome] = useState<typeof OUTCOME_OPTIONS[number]>("all");
+  const [activeSide, setActiveSide] = useState<(typeof SIDE_OPTIONS)[number]>("all");
+  const [activeOutcome, setActiveOutcome] = useState<(typeof OUTCOME_OPTIONS)[number]>("all");
   const [ai, setAi] = useState<JournalAiInsights | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [selectedTrade, setSelectedTrade] = useState<TradeRecord | null>(null);
@@ -424,6 +625,10 @@ export default function JournalPage() {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const tradesSectionRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const fetchJournal = useCallback(async (range: JournalRangeKey) => {
     setLoading(true);
@@ -460,8 +665,10 @@ export default function JournalPage() {
     setChart(null);
   }, [activeRange, activeSymbol, activeSide, activeOutcome]);
 
+  const liveRangeKey = !isCustomMode ? (data?.overview.rangeKey ?? null) : null;
+
   useEffect(() => {
-    if (!data || isCustomMode) return;
+    if (!liveRangeKey) return;
     let alive = true;
     const loadAi = async () => {
       try {
@@ -484,7 +691,7 @@ export default function JournalPage() {
     return () => {
       alive = false;
     };
-  }, [data?.overview.rangeKey, activeRange, isCustomMode]);
+  }, [liveRangeKey, activeRange]);
 
   useEffect(() => {
     if (!selectedTrade) {
@@ -531,6 +738,9 @@ export default function JournalPage() {
     );
     setIsCustomMode(true);
     setData(evaluated);
+    setAi(computeClientAiInsights(evaluated));
+    setAiLoading(false);
+    setError(null);
     setSelectedTrade(evaluated.trades[0] ?? null);
   };
 
@@ -544,22 +754,68 @@ export default function JournalPage() {
         .split(/\r?\n/)
         .map((l) => l.trim())
         .filter(Boolean);
-      if (lines.length < 2) return;
+      if (lines.length < 2) {
+        setError("Invalid CSV: expected a header row and at least one trade row with 5+ columns.");
+        return;
+      }
+
+      const parseFinite = (raw: string | undefined): number | null => {
+        if (raw === undefined) return null;
+        const trimmed = raw.trim();
+        if (!trimmed) return null;
+        const num = Number(trimmed);
+        return Number.isFinite(num) ? num : null;
+      };
+
+      const headerCols = lines[0].split(",").map((c) => c.replace(/^"|"$/g, "").trim().toLowerCase());
+      const findColIdx = (pattern: RegExp) => headerCols.findIndex((h, idx) => idx >= 4 && pattern.test(h));
+      const pnlIdx = findColIdx(/pnl|profit|realized|\bnet\b/i);
+      const entryIdxRaw = findColIdx(/entry/i);
+      const exitIdxRaw = findColIdx(/exit/i);
+      const feeIdxRaw = findColIdx(/\bfee/i);
+
+      const entryIdx = entryIdxRaw !== -1 && entryIdxRaw !== pnlIdx ? entryIdxRaw : -1;
+      const exitIdx = exitIdxRaw !== -1 && exitIdxRaw !== pnlIdx && exitIdxRaw !== entryIdx ? exitIdxRaw : -1;
+      const feeIdx =
+        feeIdxRaw !== -1 && feeIdxRaw !== pnlIdx && feeIdxRaw !== entryIdx && feeIdxRaw !== exitIdx ? feeIdxRaw : -1;
+
       const imported: TradeRecord[] = [];
       for (let i = 1; i < lines.length; i += 1) {
         const cols = lines[i].split(",").map((c) => c.replace(/^"|"$/g, "").trim());
         if (cols.length < 5) continue;
-        const closeTime = Date.parse(cols[0]) || Date.now() - i * 3_600_000;
+        const parsedClose = Date.parse(cols[0]);
+        const closeTime = Number.isFinite(parsedClose) ? parsedClose : Date.now() - i * 3_600_000;
         const rawSym = (cols[1] || "BTC_USDT").toUpperCase();
         const symbol = rawSym.includes("_") ? rawSym : rawSym.replace(/USDT$/, "_USDT");
         const sideRaw = (cols[2] || "long").toLowerCase();
         const side: TradeRecord["side"] = sideRaw.includes("short") ? "short" : "long";
-        const holdMinutes = Math.max(1, Number(cols[3]) || 15);
+        const parsedHold = parseFinite(cols[3]);
+        const holdMinutes = parsedHold !== null && parsedHold > 0 ? Math.max(1, parsedHold) : 15;
         const openTime = closeTime - holdMinutes * 60_000;
-        const entryPrice = cols[4] ? Number(cols[4]) : null;
-        const exitPrice = cols[5] ? Number(cols[5]) : null;
-        const fee = Math.abs(Number(cols[6]) || 0);
-        const realizedPnl = Number(cols[7] ?? cols[4]) || 0;
+
+        let entryPrice: number | null = null;
+        let exitPrice: number | null = null;
+        let fee = 0;
+        let realizedPnl = 0;
+
+        if (cols.length >= 8) {
+          entryPrice = parseFinite(cols[4]);
+          exitPrice = parseFinite(cols[5]);
+          fee = Math.abs(parseFinite(cols[6]) ?? 0);
+          realizedPnl = parseFinite(cols[7]) ?? 0;
+        } else {
+          entryPrice = entryIdx !== -1 && entryIdx < cols.length ? parseFinite(cols[entryIdx]) : null;
+          exitPrice = exitIdx !== -1 && exitIdx < cols.length ? parseFinite(cols[exitIdx]) : null;
+          fee = feeIdx !== -1 && feeIdx < cols.length ? Math.abs(parseFinite(cols[feeIdx]) ?? 0) : 0;
+          if (pnlIdx !== -1 && pnlIdx < cols.length) {
+            realizedPnl = parseFinite(cols[pnlIdx]) ?? 0;
+          } else if (entryIdx === -1) {
+            realizedPnl = parseFinite(cols[4]) ?? 0;
+          } else {
+            realizedPnl = 0;
+          }
+        }
+
         imported.push({
           id: `csv-${i}-${closeTime}`,
           symbol,
@@ -568,22 +824,28 @@ export default function JournalPage() {
           closeTime,
           holdMinutes,
           quantity: 1,
-          entryPrice: Number.isFinite(entryPrice) ? entryPrice : null,
-          exitPrice: Number.isFinite(exitPrice) ? exitPrice : null,
-          realizedPnl,
-          fee,
+          entryPrice: entryPrice !== null && Number.isFinite(entryPrice) ? entryPrice : null,
+          exitPrice: exitPrice !== null && Number.isFinite(exitPrice) ? exitPrice : null,
+          realizedPnl: Number.isFinite(realizedPnl) ? realizedPnl : 0,
+          fee: Number.isFinite(fee) ? fee : 0,
           leakFlags: [],
         });
       }
-      if (imported.length) {
-        const evaluated = evaluateTradesClientSide(
-          imported,
-          activeRange,
-          `Imported ${imported.length} trades from CSV (${file.name}).`,
-        );
-        setIsCustomMode(true);
-        setData(evaluated);
+      if (!imported.length) {
+        setError("Invalid CSV: expected a header row and at least one trade row with 5+ columns.");
+        return;
       }
+      const evaluated = evaluateTradesClientSide(
+        imported,
+        activeRange,
+        `Imported ${imported.length} trades from CSV (${file.name}).`,
+      );
+      setIsCustomMode(true);
+      setData(evaluated);
+      setAi(computeClientAiInsights(evaluated));
+      setAiLoading(false);
+      setError(null);
+      setSelectedTrade(evaluated.trades[0] ?? null);
     };
     reader.readAsText(file);
     e.target.value = "";
@@ -626,103 +888,164 @@ export default function JournalPage() {
     const close = chart.points.map((p) => p.close);
     const mm = minMax(close);
     return {
-      polyline: chartPolyline(chart.points, 950, 320),
+      polyline: chartPolyline(chart.points, DRILLDOWN_W, DRILLDOWN_H),
       min: mm.min,
       max: mm.max,
+      mid: (mm.min + mm.max) / 2,
     };
   }, [chart]);
 
-  const confidenceClass = ai?.confidence === "high"
-    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
-    : ai?.confidence === "low"
-      ? "border-rose-500/30 bg-rose-500/10 text-rose-300"
-      : "border-amber-500/30 bg-amber-500/10 text-amber-300";
+  const resetTradeFilters = () => {
+    setActiveLeak("all");
+    setActiveSymbol("");
+    setActiveSide("all");
+    setActiveOutcome("all");
+  };
+
+  const confidenceClass =
+    ai?.confidence === "high"
+      ? "border-[#3ee0a1]/40 bg-[#3ee0a1]/10 text-[#3ee0a1]"
+      : ai?.confidence === "low"
+        ? "border-[#ff6b81]/40 bg-[#ff6b81]/10 text-[#ff6b81]"
+        : "border-[#f59e0b]/40 bg-[#f59e0b]/10 text-[#f59e0b]";
 
   return (
-    <div className="min-h-screen bg-[#06080c] text-zinc-200">
-      <div className="mx-auto max-w-[1800px] px-3 py-3 sm:px-4">
-        <header className="sticky top-0 z-40 rounded-xl border border-zinc-800/80 bg-[#0b0e15]/95 p-3 backdrop-blur">
+    <div className="min-h-dvh w-full max-w-[100vw] overflow-x-clip bg-[#0a0a0a] text-[#e5e5e5]">
+      <div className="mx-auto max-w-[1800px] px-2.5 py-2.5 sm:px-4">
+        <header className="relative z-40 rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] px-3 py-2.5 md:sticky md:top-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h1 className="text-base font-bold tracking-tight text-zinc-100">MEXC Execution Journal & Leak Detector</h1>
-              <p className="font-mono text-[11px] text-zinc-500">
-                Private MEXC API sync + CSV import • Automated behavioral leak classification
-              </p>
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[#242424] bg-[#141414]">
+                <ExchangeBadgeIcon exchange="mexc" size="sm" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="truncate text-[14px] font-bold tracking-tight text-[#e5e5e5]">
+                  MEXC Execution Journal &amp; Leak Detector
+                </h1>
+                <p className="text-[11px] text-[#737373]">
+                  Private MEXC API sync + CSV import • Automated behavioral leak classification
+                </p>
+              </div>
             </div>
-            <nav className="flex flex-wrap items-center gap-1.5 text-xs">
+
+            <nav className="scrollbar-none flex max-w-full flex-wrap items-center gap-1.5 text-[11px]">
               <input
                 ref={fileInputRef}
+                id="journal-csv-import"
+                name="csvImport"
+                aria-label="Import CSV trade history"
                 type="file"
                 accept=".csv"
                 onChange={handleImportCsv}
                 className="hidden"
               />
               <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="rounded border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1.5 font-medium text-cyan-200 hover:bg-cyan-500/25"
+                className="inline-flex h-[26px] items-center rounded-md border border-[#383838] bg-[#141414] px-2.5 font-semibold text-[#e5e5e5] transition-colors hover:border-[#525252] hover:bg-[#171717]"
               >
                 Import CSV
               </button>
               <button
+                type="button"
                 onClick={handleLoadDemo}
-                className="rounded border border-amber-500/40 bg-amber-500/15 px-2.5 py-1.5 font-medium text-amber-200 hover:bg-amber-500/25"
+                className="inline-flex h-[26px] items-center rounded-md border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-2.5 font-semibold text-[#f59e0b] transition-colors hover:bg-[#f59e0b]/20"
               >
                 Load Demo Session
               </button>
               {isCustomMode && (
                 <button
+                  type="button"
                   onClick={() => {
                     setIsCustomMode(false);
+                    setAi(null);
                     void fetchJournal(activeRange);
                   }}
-                  className="rounded border border-zinc-700 bg-[#121621] px-2.5 py-1.5 text-zinc-300 hover:border-zinc-500"
+                  className="inline-flex h-[26px] items-center gap-1 rounded-md border border-[#242424] bg-[#141414] px-2.5 font-medium text-[#a3a3a3] transition-colors hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5]"
                 >
-                  Sync Live API
+                  <RefreshIcon className="h-3 w-3" />
+                  <span>Sync Live API</span>
                 </button>
               )}
-              <div className="h-4 w-px bg-zinc-800" />
-              <Link href="/screener/mexc" className="rounded border border-zinc-700 bg-[#121621] px-2.5 py-1.5 text-zinc-300 hover:border-zinc-500">
-                MEXC Screener
-              </Link>
-              <Link href="/screener/performers" className="rounded border border-zinc-700 bg-[#121621] px-2.5 py-1.5 text-zinc-300 hover:border-zinc-500">
-                Performers
-              </Link>
-              <Link href="/screener/watchlist" className="rounded border border-zinc-700 bg-[#121621] px-2.5 py-1.5 text-zinc-300 hover:border-zinc-500">
-                Watchlist
-              </Link>
-              <Link href="/screener/mexc/spaghetti/price" className="rounded border border-zinc-700 bg-[#121621] px-2.5 py-1.5 text-zinc-300 hover:border-zinc-500">
-                Spaghetti
-              </Link>
+
+              <div className="flex items-center gap-0.5 rounded-md border border-[#1a1a1a] bg-[#0a0a0a] p-0.5">
+                <Link
+                  href="/screener/mexc"
+                  className="inline-flex h-[22px] shrink-0 items-center rounded px-2 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
+                >
+                  MEXC Screener
+                </Link>
+                <Link
+                  href="/screener/performers"
+                  className="inline-flex h-[22px] shrink-0 items-center rounded px-2 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
+                >
+                  Performers
+                </Link>
+                <Link
+                  href="/screener/watchlist"
+                  className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded px-2 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
+                >
+                  <StarIcon filled className="h-3 w-3 text-[#f59e0b]" />
+                  <span>Watchlist</span>
+                </Link>
+                <Link
+                  href="/screener/mexc/spaghetti/price"
+                  className="inline-flex h-[22px] shrink-0 items-center rounded px-2 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
+                >
+                  Spaghetti
+                </Link>
+              </div>
             </nav>
           </div>
         </header>
 
         {loading && !data ? (
-          <div className="py-24 text-center text-zinc-500">Loading journal...</div>
+          <div className="mt-3 space-y-3">
+            <div className="h-10 animate-pulse rounded-lg border border-[#1a1a1a] bg-[#0f0f0f]" />
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="h-20 animate-pulse rounded-lg border border-[#1a1a1a] bg-[#0f0f0f]" />
+              ))}
+            </div>
+            <div className="h-56 animate-pulse rounded-lg border border-[#1a1a1a] bg-[#0f0f0f]" />
+            <div className="h-64 animate-pulse rounded-lg border border-[#1a1a1a] bg-[#0f0f0f]" />
+          </div>
         ) : error ? (
-          <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300">Failed to load: {error}</div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#ff6b81]/30 bg-[#ff6b81]/10 px-4 py-3 text-sm text-[#ff6b81]">
+            <span>Failed to load: {error}</span>
+            <button
+              type="button"
+              onClick={() => void fetchJournal(activeRange)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#ff6b81]/40 bg-[#0a0a0a] px-3 py-1 text-xs font-semibold text-[#e5e5e5] transition-colors hover:border-[#ff6b81] hover:bg-[#141414]"
+            >
+              <RefreshIcon className="h-3.5 w-3.5" />
+              <span>Retry</span>
+            </button>
+          </div>
         ) : !data ? (
-          <div className="mt-3 rounded-md border border-zinc-800 bg-[#0d0f14] p-3 text-sm text-zinc-400">No data</div>
+          <div className="mt-3 rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-4 text-sm text-[#737373]">No data</div>
         ) : (
           <>
             {!!data.overview.warnings.length && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#f59e0b]/30 bg-[#f59e0b]/10 px-3 py-2.5 text-xs text-[#f59e0b]">
                 <div className="space-y-1">
                   {data.overview.warnings.map((w) => (
                     <div key={w}>{w}</div>
                   ))}
                 </div>
                 {!data.trades.length && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
+                      type="button"
                       onClick={handleLoadDemo}
-                      className="rounded border border-amber-400/50 bg-amber-500/20 px-3 py-1.5 font-semibold text-amber-100 hover:bg-amber-500/30"
+                      className="rounded-md border border-[#f59e0b]/40 bg-[#141414] px-3 py-1.5 font-semibold text-[#f59e0b] transition-colors hover:bg-[#171717]"
                     >
                       Preview with Demo Trades
                     </button>
                     <button
+                      type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="rounded border border-cyan-400/50 bg-cyan-500/20 px-3 py-1.5 font-semibold text-cyan-100 hover:bg-cyan-500/30"
+                      className="rounded-md border border-[#383838] bg-[#141414] px-3 py-1.5 font-semibold text-[#e5e5e5] transition-colors hover:bg-[#171717]"
                     >
                       Import CSV History
                     </button>
@@ -731,54 +1054,73 @@ export default function JournalPage() {
               </div>
             )}
 
-            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-zinc-800/70 bg-[#0d0f14] p-2">
-              <div className="flex flex-wrap gap-1">
-                {RANGE_OPTIONS.map((r) => (
-                  <button
-                    key={r.key}
-                    onClick={() => setActiveRange(r.key)}
-                    className={`rounded px-2 py-1 text-xs font-medium ${
-                      activeRange === r.key
-                        ? "bg-cyan-600 text-white"
-                        : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
-                    }`}
-                  >
-                    {r.label}
-                  </button>
-                ))}
+            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-2">
+              <div className="flex flex-wrap gap-0.5 rounded-md border border-[#242424] bg-[#0a0a0a] p-0.5">
+                {RANGE_OPTIONS.map((r) => {
+                  const isActive = mounted && activeRange === r.key;
+                  return (
+                    <button
+                      key={r.key}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => setActiveRange(r.key)}
+                      className={`rounded px-2 py-1 text-xs font-medium transition-colors ${
+                        isActive
+                          ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                          : "border border-transparent text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]"
+                      }`}
+                    >
+                      {r.label}
+                    </button>
+                  );
+                })}
               </div>
-              <div className="h-4 w-px bg-zinc-700" />
-              <input
-                type="text"
-                placeholder="Symbol search..."
-                value={activeSymbol}
-                onChange={(e) => setActiveSymbol(e.target.value.toUpperCase())}
-                className="rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-cyan-500"
-              />
-              <div className="flex gap-1">
+
+              <div className="hidden h-4 w-px bg-[#242424] sm:block" />
+
+              <div className="relative flex items-center">
+                <SearchIcon className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-[#737373]" />
+                <input
+                  id="journal-symbol-search"
+                  name="symbolSearch"
+                  aria-label="Search symbol in journal"
+                  type="text"
+                  placeholder="Symbol search..."
+                  value={activeSymbol}
+                  onChange={(e) => setActiveSymbol(e.target.value.toUpperCase())}
+                  className="h-7 rounded-md border border-[#242424] bg-[#141414] pl-7 pr-2.5 text-xs text-[#e5e5e5] outline-none transition-colors placeholder:text-[#737373] focus:border-[#383838]"
+                />
+              </div>
+
+              <div className="flex gap-0.5 rounded-md border border-[#242424] bg-[#0a0a0a] p-0.5">
                 {SIDE_OPTIONS.map((s) => (
                   <button
                     key={s}
+                    type="button"
+                    aria-pressed={activeSide === s}
                     onClick={() => setActiveSide(s)}
-                    className={`rounded px-2 py-1 text-xs font-medium capitalize ${
+                    className={`rounded px-2 py-1 text-xs font-medium capitalize transition-colors ${
                       activeSide === s
-                        ? "bg-emerald-600 text-white"
-                        : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+                        ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                        : "border border-transparent text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]"
                     }`}
                   >
                     {s}
                   </button>
                 ))}
               </div>
-              <div className="flex gap-1">
+
+              <div className="flex gap-0.5 rounded-md border border-[#242424] bg-[#0a0a0a] p-0.5">
                 {OUTCOME_OPTIONS.map((o) => (
                   <button
                     key={o}
+                    type="button"
+                    aria-pressed={activeOutcome === o}
                     onClick={() => setActiveOutcome(o)}
-                    className={`rounded px-2 py-1 text-xs font-medium capitalize ${
+                    className={`rounded px-2 py-1 text-xs font-medium capitalize transition-colors ${
                       activeOutcome === o
-                        ? "bg-amber-600 text-white"
-                        : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+                        ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                        : "border border-transparent text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]"
                     }`}
                   >
                     {o}
@@ -788,172 +1130,246 @@ export default function JournalPage() {
             </div>
 
             <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
-              <StatCard label="Net PnL" value={money(data.overview.netPnl)} accent={data.overview.netPnl >= 0 ? "text-emerald-300" : "text-rose-300"} />
+              <StatCard label="Net PnL" value={money(data.overview.netPnl)} accent={pnlColor(data.overview.netPnl)} />
               <StatCard label="Win Rate" value={`${data.overview.winRate.toFixed(1)}%`} />
               <StatCard label="Profit Factor" value={data.overview.profitFactor.toFixed(2)} />
-              <StatCard label="Expectancy" value={money(data.overview.expectancy)} accent={data.overview.expectancy >= 0 ? "text-emerald-300" : "text-rose-300"} />
-              <StatCard label="Leak PnL" value={money(leakCost)} accent={leakCost >= 0 ? "text-emerald-300" : "text-rose-300"} />
-              <StatCard label="No Leak PnL" value={money(data.overview.tradesWithoutLeaksPnl)} accent={data.overview.tradesWithoutLeaksPnl >= 0 ? "text-emerald-300" : "text-rose-300"} />
+              <StatCard label="Expectancy" value={money(data.overview.expectancy)} accent={pnlColor(data.overview.expectancy)} />
+              <StatCard label="Leak PnL" value={money(leakCost)} accent={pnlColor(leakCost)} />
+              <StatCard
+                label="No Leak PnL"
+                value={money(data.overview.tradesWithoutLeaksPnl)}
+                accent={pnlColor(data.overview.tradesWithoutLeaksPnl)}
+              />
             </div>
 
-            <section className="mt-3 rounded-xl border border-zinc-800/70 bg-[#0d0f14] p-3">
+            <section className="mt-3 rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
               <div className="mb-2 flex items-center justify-between">
-                <div className="text-xs font-semibold text-zinc-400">AI Coach</div>
-                <div className="text-[11px] text-zinc-500">Model: {process.env.NEXT_PUBLIC_AI_MODEL_LABEL || "deepseek-chat"}</div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#a3a3a3]">
+                  <SparklesIcon className="h-3.5 w-3.5 text-[#f59e0b]" />
+                  <span>AI Coach</span>
+                </div>
+                <div className="text-[11px] text-[#737373]">
+                  {isCustomMode
+                    ? "Session Diagnostics (Client Engine)"
+                    : `Model: ${process.env.NEXT_PUBLIC_AI_MODEL_LABEL || "deepseek-chat"}`}
+                </div>
               </div>
               {aiLoading ? (
-                <div className="text-sm text-zinc-500">Thinking...</div>
+                <div className="space-y-2 rounded-lg border border-[#242424] bg-[#141414] p-4">
+                  <div className="h-5 w-48 animate-pulse rounded bg-[#1a1a1a]" />
+                  <div className="grid gap-3 lg:grid-cols-2">
+                    <div className="h-20 animate-pulse rounded bg-[#1a1a1a]" />
+                    <div className="h-20 animate-pulse rounded bg-[#1a1a1a]" />
+                  </div>
+                </div>
               ) : ai ? (
-                <div className="rounded-2xl border border-zinc-700/70 bg-[linear-gradient(180deg,#0d1322,#0a1020)] p-4">
+                <div className="rounded-lg border border-[#242424] bg-[#0a0a0a] p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xl font-semibold tracking-tight text-zinc-100">{ai.title}</div>
-                    <div className={`rounded-full border px-3 py-1 text-xs ${confidenceClass}`}>
-                      {ai.confidence === "high" ? "High Confidence" : ai.confidence === "low" ? "Low Confidence" : "Medium Confidence"}
+                    <div className="text-lg font-semibold tracking-tight text-[#e5e5e5]">{ai.title}</div>
+                    <div className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${confidenceClass}`}>
+                      {ai.confidence === "high"
+                        ? "High Confidence"
+                        : ai.confidence === "low"
+                          ? "Low Confidence"
+                          : "Medium Confidence"}
                     </div>
                   </div>
 
                   <div className="grid gap-3 lg:grid-cols-2">
-                    <div className="rounded-xl border border-zinc-700/70 bg-[#111827]/50 p-3">
-                      <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">What We Found</div>
-                      <div className="text-sm text-zinc-200">{ai.whatWeFound.statement}</div>
-                      <div className="mt-2 text-xs text-zinc-400">
-                        p-value: {ai.whatWeFound.pValueText} &nbsp; Significant: {ai.whatWeFound.significant ? "Yes" : "No"} &nbsp; Effect size: {ai.whatWeFound.effectSizeText}
+                    <div className="rounded-lg border border-[#1a1a1a] bg-[#141414] p-3">
+                      <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#737373]">
+                        What We Found
+                      </div>
+                      <div className="text-sm text-[#e5e5e5]">{ai.whatWeFound.statement}</div>
+                      <div className="mt-2 text-xs text-[#a3a3a3] tabular-nums">
+                        p-value: {ai.whatWeFound.pValueText} &nbsp;•&nbsp; Significant:{" "}
+                        {ai.whatWeFound.significant ? "Yes" : "No"} &nbsp;•&nbsp; Effect size:{" "}
+                        {ai.whatWeFound.effectSizeText}
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-zinc-700/70 bg-[#111827]/50 p-3">
-                      <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">Why It Matters</div>
-                      <div className="text-sm text-zinc-200">{ai.whyItMatters}</div>
+                    <div className="rounded-lg border border-[#1a1a1a] bg-[#141414] p-3">
+                      <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#737373]">
+                        Why It Matters
+                      </div>
+                      <div className="text-sm text-[#e5e5e5] tabular-nums">{ai.whyItMatters}</div>
                     </div>
                   </div>
 
-                  <div className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3">
-                    <div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-amber-300">The Psychology</div>
-                    <div className="text-base font-medium text-amber-200">{ai.psychology.biasName}</div>
-                    <div className="mt-1 text-sm text-zinc-200">{ai.psychology.explanation}</div>
-                    <div className="mt-2 text-xs text-zinc-500">{ai.psychology.reference}</div>
+                  <div className="mt-3 rounded-lg border border-[#f59e0b]/25 bg-[#f59e0b]/5 p-3">
+                    <div className="mb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#f59e0b]">
+                      The Psychology
+                    </div>
+                    <div className="text-sm font-semibold text-[#e5e5e5]">{ai.psychology.biasName}</div>
+                    <div className="mt-1 text-xs text-[#a3a3a3]">{ai.psychology.explanation}</div>
+                    <div className="mt-2 text-[11px] text-[#737373]">{ai.psychology.reference}</div>
                   </div>
 
                   <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                    <div className="rounded-xl border border-zinc-700/70 bg-[#111827]/50 p-3">
-                      <div className="text-base font-semibold text-zinc-100">{ai.whatToDo.primaryAction.title}</div>
-                      <div className="mt-1 text-sm text-zinc-300">{ai.whatToDo.primaryAction.description}</div>
+                    <div className="rounded-lg border border-[#1a1a1a] bg-[#141414] p-3">
+                      <div className="text-sm font-semibold text-[#e5e5e5]">{ai.whatToDo.primaryAction.title}</div>
+                      <div className="mt-1 text-xs text-[#a3a3a3]">{ai.whatToDo.primaryAction.description}</div>
                       <button
+                        type="button"
                         onClick={() => {
-                          const worstLeak = sortedLeakBuckets[0];
+                          const worstLeak = sortedLeakBuckets.find((b) => b.tradeCount > 0) ?? sortedLeakBuckets[0];
                           if (worstLeak && worstLeak.tradeCount > 0) {
                             setActiveLeak(worstLeak.key);
                           }
                           tradesSectionRef.current?.scrollIntoView({ behavior: "smooth" });
                         }}
-                        className="mt-3 w-full rounded-md bg-orange-600 px-3 py-2 text-sm font-medium text-white hover:bg-orange-500"
+                        className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-[#f59e0b]/40 bg-[#f59e0b]/15 px-3 py-1.5 text-xs font-semibold text-[#f59e0b] transition-colors hover:bg-[#f59e0b]/25"
                       >
-                        {ai.whatToDo.primaryAction.cta}
+                        <BoltIcon className="h-3.5 w-3.5" />
+                        <span>{ai.whatToDo.primaryAction.cta}</span>
                       </button>
                     </div>
 
-                    <div className="rounded-xl border border-zinc-700/70 bg-[#111827]/50 p-3">
-                      <div className="text-base font-semibold text-zinc-100">{ai.whatToDo.secondaryAction.title}</div>
-                      <div className="mt-1 text-sm text-zinc-300">{ai.whatToDo.secondaryAction.description}</div>
+                    <div className="rounded-lg border border-[#1a1a1a] bg-[#141414] p-3">
+                      <div className="text-sm font-semibold text-[#e5e5e5]">{ai.whatToDo.secondaryAction.title}</div>
+                      <div className="mt-1 text-xs text-[#a3a3a3]">{ai.whatToDo.secondaryAction.description}</div>
                       <button
+                        type="button"
                         onClick={() => {
                           setActiveOutcome("losses");
                           tradesSectionRef.current?.scrollIntoView({ behavior: "smooth" });
                         }}
-                        className="mt-3 w-full rounded-md border border-zinc-600 bg-zinc-800/70 px-3 py-2 text-sm font-medium text-zinc-100 hover:bg-zinc-700/70"
+                        className="mt-3 w-full rounded-md border border-[#383838] bg-[#171717] px-3 py-1.5 text-xs font-semibold text-[#e5e5e5] transition-colors hover:bg-[#242424]"
                       >
                         {ai.whatToDo.secondaryAction.cta}
                       </button>
                     </div>
                   </div>
 
-                  <div className="mt-3 border-t border-zinc-700/60 pt-2 text-xs text-zinc-500">
+                  <div className="mt-3 border-t border-[#1a1a1a] pt-2 text-xs text-[#737373] tabular-nums">
                     Based on {ai.basis.tradesAnalyzed} trades (minimum required: {ai.basis.minimumRequired})
                   </div>
                 </div>
               ) : (
-                <div className="text-xs text-zinc-500">AI insights unavailable.</div>
+                <div className="rounded-lg border border-[#1a1a1a] bg-[#141414] p-3 text-xs text-[#737373]">
+                  AI insights unavailable.
+                </div>
               )}
             </section>
 
             <div className="mt-3 grid gap-3 xl:grid-cols-2">
-              <section className="rounded-xl border border-zinc-800/70 bg-[#0d0f14] p-3">
-                <div className="mb-2 text-xs font-semibold text-zinc-400">Leak Cost by Category (Click to Filter)</div>
+              <section className="rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+                <div className="mb-2 text-xs font-semibold text-[#a3a3a3]">
+                  Leak Cost by Category (Click to Filter)
+                </div>
                 <div className="space-y-2">
                   {sortedLeakBuckets.map((bucket) => {
                     const width = Math.min(100, Math.abs(bucket.grossPnl) * 2);
+                    const isSelectedLeak = activeLeak === bucket.key;
                     return (
                       <button
                         key={bucket.key}
+                        type="button"
+                        aria-pressed={isSelectedLeak}
                         onClick={() => setActiveLeak((prev) => (prev === bucket.key ? "all" : bucket.key))}
-                        className={`block w-full rounded border px-2 py-2 text-left text-xs ${activeLeak === bucket.key ? "border-cyan-500/50 bg-cyan-500/10" : "border-zinc-800 bg-[#11131a]"}`}
+                        className={`block w-full rounded border px-2.5 py-2 text-left text-xs transition-colors ${
+                          isSelectedLeak
+                            ? "border-[#383838] bg-[#171717]"
+                            : "border-[#1a1a1a] bg-[#141414] hover:border-[#242424] hover:bg-[#171717]"
+                        }`}
                       >
                         <div className="mb-1 flex items-center justify-between">
-                          <span>{bucket.label}</span>
-                          <span className={bucket.grossPnl >= 0 ? "text-emerald-300" : "text-rose-300"}>{money(bucket.grossPnl)}</span>
+                          <span className="font-medium text-[#e5e5e5]">{bucket.label}</span>
+                          <span className={`font-semibold tabular-nums ${pnlColor(bucket.grossPnl)}`}>
+                            {money(bucket.grossPnl)}
+                          </span>
                         </div>
-                        <div className="h-1.5 rounded bg-zinc-800">
+                        <div className="h-1.5 rounded bg-[#1a1a1a]">
                           <div
-                            className={`h-1.5 rounded ${bucket.grossPnl >= 0 ? "bg-emerald-500/70" : "bg-rose-500/70"}`}
+                            className={`h-1.5 rounded ${pnlBarBg(bucket.grossPnl)}`}
                             style={{ width: `${width}%` }}
                           />
                         </div>
-                        <div className="mt-1 text-zinc-500">{bucket.tradeCount} trades flagged</div>
+                        <div className="mt-1 text-[11px] text-[#737373] tabular-nums">
+                          {bucket.tradeCount} trades flagged
+                        </div>
                       </button>
                     );
                   })}
                 </div>
               </section>
 
-              <section className="rounded-xl border border-zinc-800/70 bg-[#0d0f14] p-3">
-                <div className="mb-2 text-xs font-semibold text-zinc-400">Kill-Switch Simulation</div>
+              <section className="rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+                <div className="mb-2 text-xs font-semibold text-[#a3a3a3]">Kill-Switch Simulation</div>
                 <div className="space-y-2 text-sm">
-                  <div className="rounded border border-zinc-800 bg-[#11131a] px-3 py-2">
-                    <div className="text-zinc-500">Consecutive-loss triggers</div>
-                    <div className="text-lg text-zinc-200">{data.overview.consecutiveLossStopTriggers}</div>
+                  <div className="rounded border border-[#1a1a1a] bg-[#141414] px-3 py-2">
+                    <div className="text-xs text-[#737373]">Consecutive-loss triggers</div>
+                    <div className="text-lg font-semibold text-[#e5e5e5] tabular-nums">
+                      {data.overview.consecutiveLossStopTriggers}
+                    </div>
                   </div>
-                  <div className="rounded border border-zinc-800 bg-[#11131a] px-3 py-2">
-                    <div className="text-zinc-500">High-frequency losing days</div>
-                    <div className="text-lg text-zinc-200">{data.overview.dailyLossStopTriggers}</div>
+                  <div className="rounded border border-[#1a1a1a] bg-[#141414] px-3 py-2">
+                    <div className="text-xs text-[#737373]">High-frequency losing days</div>
+                    <div className="text-lg font-semibold text-[#e5e5e5] tabular-nums">
+                      {data.overview.dailyLossStopTriggers}
+                    </div>
                   </div>
-                  <div className="text-xs text-zinc-500">Defaults: 45m cooldown, &gt;3 trades/60m cluster, &gt;8 trades/day high-frequency.</div>
+                  <div className="text-xs text-[#737373]">
+                    Defaults: 45m cooldown, &gt;3 trades/60m cluster, &gt;8 trades/day high-frequency.
+                  </div>
                 </div>
               </section>
             </div>
 
             <div className="mt-3 grid gap-3 xl:grid-cols-2">
               {data.symbolStats && (
-                <section className="rounded-xl border border-zinc-800/70 bg-[#0d0f14] p-3">
-                  <div className="mb-2 flex items-center justify-between text-xs font-semibold text-zinc-400">
-                    Symbol Performance (Top/Bottom)
+                <section className="rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+                  <div className="mb-2 flex items-center justify-between text-xs font-semibold text-[#a3a3a3]">
+                    <span>Symbol Performance (Top/Bottom)</span>
                     <button
+                      type="button"
                       onClick={() => exportToCsv(data.trades, `trades_${data.overview.rangeKey}_${Date.now()}.csv`)}
-                      className="rounded bg-zinc-700 px-2 py-1 text-zinc-300 hover:bg-zinc-600"
+                      className="rounded border border-[#242424] bg-[#141414] px-2.5 py-1 text-[11px] font-medium text-[#e5e5e5] transition-colors hover:border-[#383838] hover:bg-[#171717]"
                     >
                       Export CSV
                     </button>
                   </div>
-                  <div className="max-h-48 overflow-auto">
-                    <table className="min-w-full text-[11px]">
-                      <thead className="sticky top-0 bg-[#0d0f14]">
-                        <tr className="border-b border-zinc-800 text-zinc-500">
-                          <th className="px-2 py-1 text-left">Symbol</th>
-                          <th className="px-2 py-1 text-right">Trades</th>
-                          <th className="px-2 py-1 text-right">Win%</th>
-                          <th className="px-2 py-1 text-right">PnL</th>
-                          <th className="px-2 py-1 text-right">Avg Hold</th>
+                  <div className="terminal-scrollbar max-h-48 overflow-auto rounded border border-[#1a1a1a] bg-[#0a0a0a]">
+                    <table className="min-w-full text-[11px] tabular-nums">
+                      <thead className="sticky top-0 bg-[#0f0f0f]">
+                        <tr className="border-b border-[#1a1a1a] text-[#737373]">
+                          <th className="px-2.5 py-1.5 text-left font-semibold uppercase">Symbol</th>
+                          <th className="px-2.5 py-1.5 text-right font-semibold uppercase">Trades</th>
+                          <th className="px-2.5 py-1.5 text-right font-semibold uppercase">Win%</th>
+                          <th className="px-2.5 py-1.5 text-right font-semibold uppercase">PnL</th>
+                          <th className="px-2.5 py-1.5 text-right font-semibold uppercase">Avg Hold</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {data.symbolStats.slice(0, 15).map((s) => (
-                          <tr key={s.symbol} className="border-b border-zinc-900/50">
-                            <td className="px-2 py-1 text-zinc-200">{s.symbol.replace("_USDT", "")}</td>
-                            <td className="px-2 py-1 text-right text-zinc-400">{s.tradeCount}</td>
-                            <td className={`px-2 py-1 text-right ${s.winRate >= 50 ? "text-emerald-400" : "text-rose-400"}`}>{s.winRate.toFixed(0)}%</td>
-                            <td className={`px-2 py-1 text-right ${s.netPnl >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{money(s.netPnl)}</td>
-                            <td className="px-2 py-1 text-right text-zinc-400">{s.avgHoldMinutes.toFixed(0)}m</td>
+                        {data.symbolStats.length === 0 ? (
+                          <tr>
+                            <td colSpan={5} className="px-3 py-6 text-center text-xs text-[#737373]">
+                              No symbol statistics available for this session.
+                            </td>
                           </tr>
-                        ))}
+                        ) : (
+                          data.symbolStats.slice(0, 15).map((s) => (
+                            <tr key={s.symbol} className="h-[34px] border-b border-[#1a1a1a] bg-[#0a0a0a] hover:bg-[#121212]">
+                              <td className="px-2.5 font-semibold text-[#e5e5e5]">{s.symbol.replace("_USDT", "")}</td>
+                              <td className="px-2.5 text-right text-[#a3a3a3]">{s.tradeCount}</td>
+                              <td
+                                className={`px-2.5 text-right ${
+                                  s.winRate > 50
+                                    ? "text-[#3ee0a1]"
+                                    : s.winRate < 50
+                                      ? "text-[#ff6b81]"
+                                      : "text-[#a3a3a3]"
+                                }`}
+                              >
+                                {s.winRate.toFixed(0)}%
+                              </td>
+                              <td className={`px-2.5 text-right font-semibold ${pnlColor(s.netPnl)}`}>
+                                {money(s.netPnl)}
+                              </td>
+                              <td className="px-2.5 text-right text-[#a3a3a3]">{s.avgHoldMinutes.toFixed(0)}m</td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -961,20 +1377,28 @@ export default function JournalPage() {
               )}
 
               {data.holdTimeAnalysis && (
-                <section className="rounded-xl border border-zinc-800/70 bg-[#0d0f14] p-3">
-                  <div className="mb-2 text-xs font-semibold text-zinc-400">Hold Time Analysis</div>
-                  <div className="space-y-2">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-zinc-400">Avg win hold:</span>
-                      <span className="text-emerald-400">{data.holdTimeAnalysis.avgWinHold.toFixed(1)}m</span>
+                <section className="rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+                  <div className="mb-2 text-xs font-semibold text-[#a3a3a3]">Hold Time Analysis</div>
+                  <div className="space-y-2 tabular-nums">
+                    <div className="flex justify-between rounded border border-[#1a1a1a] bg-[#141414] px-3 py-2 text-sm">
+                      <span className="text-[#a3a3a3]">Avg win hold:</span>
+                      <span className="font-semibold text-[#3ee0a1]">{data.holdTimeAnalysis.avgWinHold.toFixed(1)}m</span>
                     </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-zinc-400">Avg loss hold:</span>
-                      <span className="text-rose-400">{data.holdTimeAnalysis.avgLossHold.toFixed(1)}m</span>
+                    <div className="flex justify-between rounded border border-[#1a1a1a] bg-[#141414] px-3 py-2 text-sm">
+                      <span className="text-[#a3a3a3]">Avg loss hold:</span>
+                      <span className="font-semibold text-[#ff6b81]">{data.holdTimeAnalysis.avgLossHold.toFixed(1)}m</span>
                     </div>
-                    <div className="rounded border border-zinc-700 bg-[#11131a] px-3 py-2 text-xs">
-                      <span className="text-zinc-400">Insight: </span>
-                      <span className={data.holdTimeAnalysis.holdDifference > 0 ? "text-amber-400" : data.holdTimeAnalysis.holdDifference < 0 ? "text-rose-400" : "text-zinc-300"}>
+                    <div className="rounded border border-[#242424] bg-[#141414] px-3 py-2 text-xs">
+                      <span className="text-[#737373]">Insight: </span>
+                      <span
+                        className={
+                          data.holdTimeAnalysis.holdDifference > 0
+                            ? "text-[#f59e0b]"
+                            : data.holdTimeAnalysis.holdDifference < 0
+                              ? "text-[#ff6b81]"
+                              : "text-[#a3a3a3]"
+                        }
+                      >
                         {data.holdTimeAnalysis.implication}
                       </span>
                     </div>
@@ -984,183 +1408,371 @@ export default function JournalPage() {
             </div>
 
             {data.periodComparison && (
-              <div className="mt-3 rounded-xl border border-zinc-800/70 bg-[#0d0f14] p-3">
-                <div className="mb-2 text-xs font-semibold text-zinc-400">Period Comparison (Current vs Prior)</div>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <div className="rounded border border-zinc-700 bg-[#11131a] px-3 py-2 text-center">
-                    <div className="text-xs text-zinc-500">Current ({data.overview.rangeKey})</div>
-                    <div className="text-lg font-semibold text-zinc-200">{data.periodComparison.currentPeriod.netPnl >= 0 ? "+" : ""}{data.periodComparison.currentPeriod.netPnl.toFixed(2)}</div>
-                    <div className="text-xs text-zinc-500">{data.periodComparison.currentPeriod.trades} trades</div>
-                  </div>
-                  <div className="rounded border border-zinc-700 bg-[#11131a] px-3 py-2 text-center">
-                    <div className="text-xs text-zinc-500">Prior Period</div>
-                    <div className="text-lg font-semibold text-zinc-200">{data.periodComparison.priorPeriod.netPnl >= 0 ? "+" : ""}{data.periodComparison.priorPeriod.netPnl.toFixed(2)}</div>
-                    <div className="text-xs text-zinc-500">{data.periodComparison.priorPeriod.trades} trades</div>
-                  </div>
-                  <div className="rounded border border-zinc-700 bg-[#11131a] px-3 py-2 text-center">
-                    <div className="text-xs text-zinc-500">Trend</div>
-                    <div className={`text-lg font-semibold ${data.periodComparison.trend === "improving" ? "text-emerald-400" : data.periodComparison.trend === "degrading" ? "text-rose-400" : "text-zinc-400"}`}>
-                      {data.periodComparison.changePercent >= 0 ? "+" : ""}{data.periodComparison.changePercent}%
+              <div className="mt-3 rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+                <div className="mb-2 text-xs font-semibold text-[#a3a3a3]">Period Comparison (Current vs Prior)</div>
+                <div className="grid gap-2 tabular-nums sm:grid-cols-3">
+                  <div className="rounded border border-[#1a1a1a] bg-[#141414] px-3 py-2 text-center">
+                    <div className="text-xs text-[#737373]">Current ({data.overview.rangeKey})</div>
+                    <div className={`text-lg font-semibold ${pnlColor(data.periodComparison.currentPeriod.netPnl)}`}>
+                      {data.periodComparison.currentPeriod.netPnl > 0 ? "+" : ""}
+                      {data.periodComparison.currentPeriod.netPnl.toFixed(2)}
                     </div>
-                    <div className="text-xs capitalize text-zinc-500">{data.periodComparison.trend}</div>
+                    <div className="text-xs text-[#737373]">{data.periodComparison.currentPeriod.trades} trades</div>
+                  </div>
+                  <div className="rounded border border-[#1a1a1a] bg-[#141414] px-3 py-2 text-center">
+                    <div className="text-xs text-[#737373]">Prior Period</div>
+                    <div className={`text-lg font-semibold ${pnlColor(data.periodComparison.priorPeriod.netPnl)}`}>
+                      {data.periodComparison.priorPeriod.netPnl > 0 ? "+" : ""}
+                      {data.periodComparison.priorPeriod.netPnl.toFixed(2)}
+                    </div>
+                    <div className="text-xs text-[#737373]">{data.periodComparison.priorPeriod.trades} trades</div>
+                  </div>
+                  <div className="rounded border border-[#1a1a1a] bg-[#141414] px-3 py-2 text-center">
+                    <div className="text-xs text-[#737373]">Trend</div>
+                    <div
+                      className={`text-lg font-semibold ${
+                        data.periodComparison.trend === "improving"
+                          ? "text-[#3ee0a1]"
+                          : data.periodComparison.trend === "degrading"
+                            ? "text-[#ff6b81]"
+                            : "text-[#a3a3a3]"
+                      }`}
+                    >
+                      {data.periodComparison.changePercent > 0 ? "+" : ""}
+                      {data.periodComparison.changePercent}%
+                    </div>
+                    <div className="text-xs capitalize text-[#737373]">{data.periodComparison.trend}</div>
                   </div>
                 </div>
               </div>
             )}
 
-            <section ref={tradesSectionRef} className="mt-3 overflow-hidden rounded-xl border border-zinc-800/70 bg-[#0d0f14]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-3 py-2 text-xs">
-                <span className="text-zinc-400 font-semibold">Recent Trades ({filteredTrades.length})</span>
+            <section ref={tradesSectionRef} className="mt-3 overflow-hidden rounded-lg border border-[#1a1a1a] bg-[#0f0f0f]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1a1a1a] px-3 py-2 text-xs">
+                <span className="font-semibold text-[#e5e5e5] tabular-nums">
+                  Recent Trades ({filteredTrades.length})
+                </span>
                 <div className="flex flex-wrap gap-1">
                   <button
+                    type="button"
+                    aria-pressed={activeLeak === "all"}
                     onClick={() => setActiveLeak("all")}
-                    className={`rounded border px-2 py-1 ${activeLeak === "all" ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300" : "border-zinc-700 text-zinc-400"}`}
+                    className={`rounded border px-2 py-1 text-[11px] font-medium transition-colors ${
+                      activeLeak === "all"
+                        ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                        : "border-[#242424] bg-[#0a0a0a] text-[#737373] hover:text-[#e5e5e5]"
+                    }`}
                   >
                     All
                   </button>
                   {(Object.keys(LEAK_LABELS) as LeakFlag[]).map((k) => (
                     <button
                       key={k}
+                      type="button"
+                      aria-pressed={activeLeak === k}
                       onClick={() => setActiveLeak(k)}
-                      className={`rounded border px-2 py-1 ${activeLeak === k ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300" : "border-zinc-700 text-zinc-400"}`}
+                      className={`rounded border px-2 py-1 text-[11px] font-medium transition-colors ${
+                        activeLeak === k
+                          ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                          : "border-[#242424] bg-[#0a0a0a] text-[#737373] hover:text-[#e5e5e5]"
+                      }`}
                     >
                       {LEAK_LABELS[k]}
                     </button>
                   ))}
                 </div>
               </div>
-              <div className="overflow-auto">
-                <table className="min-w-full text-[12px]">
-                  <thead className="sticky top-0 z-30 bg-[#0f121a]">
-                    <tr className="border-b border-zinc-800">
-                      <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide text-zinc-500">Close Time</th>
-                      <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide text-zinc-500">Symbol</th>
-                      <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide text-zinc-500">Side</th>
-                      <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide text-zinc-500">Hold</th>
-                      <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide text-zinc-500">Fee</th>
-                      <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide text-zinc-500">PnL</th>
-                      <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide text-zinc-500">Leak Flags</th>
+              <div className="terminal-scrollbar max-h-[420px] overflow-auto bg-[#0a0a0a]">
+                <table className="min-w-full text-[12px] tabular-nums">
+                  <thead className="sticky top-0 z-30 bg-[#0f0f0f]">
+                    <tr className="border-b border-[#1a1a1a] text-[10.5px] text-[#737373]">
+                      <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide">Close Time</th>
+                      <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide">Symbol</th>
+                      <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide">Side</th>
+                      <th className="px-3 py-2 text-right font-semibold uppercase tracking-wide">Hold</th>
+                      <th className="px-3 py-2 text-right font-semibold uppercase tracking-wide">Fee</th>
+                      <th className="px-3 py-2 text-right font-semibold uppercase tracking-wide">PnL</th>
+                      <th className="px-3 py-2 text-left font-semibold uppercase tracking-wide">Leak Flags</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredTrades.slice(0, 300).map((trade, idx) => (
-                      <tr
-                        key={trade.id}
-                        onClick={() => setSelectedTrade(trade)}
-                        className={`cursor-pointer border-b border-zinc-900/80 ${idx % 2 === 0 ? "bg-[#0b0d13]" : "bg-[#0d1018]"} ${selectedTrade?.id === trade.id ? "bg-cyan-500/10" : "hover:bg-zinc-800/40"}`}
-                      >
-                        <td className="whitespace-nowrap px-3 py-2 text-zinc-300">{dt(trade.closeTime)}</td>
-                        <td className="px-3 py-2 font-semibold text-zinc-100">{trade.symbol}</td>
-                        <td className={`px-3 py-2 font-medium ${sideColor(trade.side)}`}>{trade.side}</td>
-                        <td className="px-3 py-2 text-zinc-300">{trade.holdMinutes.toFixed(1)}m</td>
-                        <td className="px-3 py-2 text-zinc-300">{money(trade.fee)}</td>
-                        <td className={`px-3 py-2 font-semibold ${trade.realizedPnl >= 0 ? "text-emerald-300" : "text-rose-300"}`}>{money(trade.realizedPnl)}</td>
-                        <td className="px-3 py-2 text-zinc-300">{leakDisplay(trade.leakFlags)}</td>
+                    {filteredTrades.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-10 text-center">
+                          <p className="text-sm font-semibold text-[#e5e5e5]">No trades match the active filters</p>
+                          <p className="mt-1 text-xs text-[#737373]">
+                            {data.trades.length === 0
+                              ? "Load Demo Session or import CSV trade history to populate the journal."
+                              : "Adjust symbol search, side, outcome, or leak filter to view trades."}
+                          </p>
+                          {(activeLeak !== "all" || activeSymbol || activeSide !== "all" || activeOutcome !== "all") && (
+                            <button
+                              type="button"
+                              onClick={resetTradeFilters}
+                              className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-[#383838] bg-[#141414] px-3 py-1.5 text-xs font-semibold text-[#e5e5e5] transition-colors hover:bg-[#171717]"
+                            >
+                              <RefreshIcon className="h-3.5 w-3.5" />
+                              <span>Reset filters</span>
+                            </button>
+                          )}
+                        </td>
                       </tr>
-                    ))}
+                    ) : (
+                      filteredTrades.slice(0, 300).map((trade) => {
+                        const isSel = selectedTrade?.id === trade.id;
+                        return (
+                          <tr
+                            key={trade.id}
+                            onClick={() => setSelectedTrade(trade)}
+                            className={`h-[37px] cursor-pointer border-b border-[#1a1a1a] transition-colors ${
+                              isSel ? "bg-[#141414]" : "bg-[#0a0a0a] hover:bg-[#121212]"
+                            }`}
+                          >
+                            <td
+                              className={`whitespace-nowrap border-l-2 px-3 text-[#a3a3a3] ${
+                                isSel ? "border-l-[#e5e5e5]" : "border-l-transparent"
+                              }`}
+                            >
+                              {dt(trade.closeTime)}
+                            </td>
+                            <td className="whitespace-nowrap px-3 font-semibold text-[#e5e5e5]">{trade.symbol}</td>
+                            <td className={`whitespace-nowrap px-3 font-medium capitalize ${sideColor(trade.side)}`}>
+                              {trade.side}
+                            </td>
+                            <td className="whitespace-nowrap px-3 text-right text-[#a3a3a3]">
+                              {trade.holdMinutes.toFixed(1)}m
+                            </td>
+                            <td className="whitespace-nowrap px-3 text-right text-[#a3a3a3]">{money(trade.fee)}</td>
+                            <td className={`whitespace-nowrap px-3 text-right font-semibold ${pnlColor(trade.realizedPnl)}`}>
+                              {money(trade.realizedPnl)}
+                            </td>
+                            <td className="whitespace-nowrap px-3 text-[#a3a3a3]">{leakDisplay(trade.leakFlags)}</td>
+                          </tr>
+                        );
+                      })
+                    )}
                   </tbody>
                 </table>
               </div>
             </section>
 
-            <section className="mt-3 overflow-hidden rounded-xl border border-zinc-800/70 bg-[#0d0f14]">
-              <div className="border-b border-zinc-800 px-3 py-2 text-xs text-zinc-500">Trade Drilldown Chart</div>
+            <section className="mt-3 overflow-hidden rounded-lg border border-[#1a1a1a] bg-[#0f0f0f]">
+              <div className="flex items-center gap-1.5 border-b border-[#1a1a1a] px-3 py-2 text-xs font-semibold text-[#a3a3a3]">
+                <ChartIcon className="h-3.5 w-3.5 text-[#737373]" />
+                <span>Trade Drilldown Chart</span>
+              </div>
               {!selectedTrade ? (
-                <div className="p-5 text-sm text-zinc-500">Click a trade row to load entry/exit chart context.</div>
+                <div className="p-5 text-sm text-[#737373]">Click a trade row to load entry/exit chart context.</div>
               ) : chartLoading ? (
-                <div className="p-5 text-sm text-zinc-500">Loading chart...</div>
+                <div className="p-3">
+                  <div className="h-[320px] w-full animate-pulse rounded border border-[#1a1a1a] bg-[#0a0a0a]" />
+                </div>
               ) : chartError ? (
-                <div className="p-5 text-sm text-rose-300">Failed to load chart: {chartError}</div>
+                <div className="p-5 text-sm text-[#ff6b81]">Failed to load chart: {chartError}</div>
               ) : chart && chartMeta ? (
                 <div className="p-3">
-                  <div className="mb-2 grid gap-2 text-xs sm:grid-cols-4">
-                    <div className="rounded border border-zinc-800 bg-[#11131a] px-2 py-1 text-zinc-300">Symbol: {chart.symbol}</div>
-                    <div className="rounded border border-zinc-800 bg-[#11131a] px-2 py-1 text-zinc-300">Entry: {dt(chart.entry.timestamp)}</div>
-                    <div className="rounded border border-zinc-800 bg-[#11131a] px-2 py-1 text-zinc-300">Exit: {dt(chart.exit.timestamp)}</div>
-                    <div className="rounded border border-zinc-800 bg-[#11131a] px-2 py-1 text-zinc-300">Hold: {selectedTrade.holdMinutes.toFixed(1)}m</div>
+                  <div className="mb-2 grid gap-2 text-xs tabular-nums sm:grid-cols-4">
+                    <div className="rounded border border-[#1a1a1a] bg-[#141414] px-2.5 py-1.5 text-[#e5e5e5]">
+                      <span className="text-[#737373]">Symbol: </span>
+                      <span className="font-semibold">{chart.symbol}</span>
+                    </div>
+                    <div className="rounded border border-[#1a1a1a] bg-[#141414] px-2.5 py-1.5 text-[#a3a3a3]">
+                      <span className="text-[#737373]">Entry: </span>
+                      {dt(chart.entry.timestamp)}
+                    </div>
+                    <div className="rounded border border-[#1a1a1a] bg-[#141414] px-2.5 py-1.5 text-[#a3a3a3]">
+                      <span className="text-[#737373]">Exit: </span>
+                      {dt(chart.exit.timestamp)}
+                    </div>
+                    <div className="rounded border border-[#1a1a1a] bg-[#141414] px-2.5 py-1.5 text-[#a3a3a3]">
+                      <span className="text-[#737373]">Hold: </span>
+                      {selectedTrade.holdMinutes.toFixed(1)}m
+                    </div>
                   </div>
 
-                  <div className="w-full overflow-x-auto rounded border border-zinc-800 bg-[#0a0d14]">
-                    <svg viewBox="0 0 950 320" className="min-w-[860px] w-full" role="img" aria-label="Selected trade chart">
-                      <rect x="0" y="0" width="950" height="320" fill="#0a0d14" />
-                      <line x1="40" y1="20" x2="40" y2="300" stroke="#2a2f3a" strokeWidth="1" />
-                      <line x1="40" y1="300" x2="910" y2="300" stroke="#2a2f3a" strokeWidth="1" />
-                      <polyline points={chartMeta.polyline} fill="none" stroke="#6ee7ff" strokeWidth="1.8" opacity="0.9" />
+                  <div className="terminal-scrollbar w-full overflow-x-auto rounded border border-[#1a1a1a] bg-[#0a0a0a]">
+                    <svg
+                      viewBox={`0 0 ${DRILLDOWN_W} ${DRILLDOWN_H}`}
+                      className="min-w-[860px] w-full"
+                      role="img"
+                      aria-label="Selected trade chart"
+                    >
+                      <rect x="0" y="0" width={DRILLDOWN_W} height={DRILLDOWN_H} fill="#0a0a0a" />
+
+                      {[chartMeta.max, chartMeta.mid, chartMeta.min].map((val, idx) => {
+                        const y = markerY(val, chartMeta.min, chartMeta.max, DRILLDOWN_H);
+                        return (
+                          <g key={idx}>
+                            <line
+                              x1={DRILLDOWN_PAD_X}
+                              y1={y}
+                              x2={DRILLDOWN_W - 24}
+                              y2={y}
+                              stroke="#1a1a1a"
+                              strokeWidth="1"
+                            />
+                            <text
+                              x={DRILLDOWN_PAD_X - 6}
+                              y={y + 3.5}
+                              textAnchor="end"
+                              fill="#737373"
+                              fontSize="10"
+                              fontFamily="var(--font-mono), monospace"
+                            >
+                              {formatPriceDisplay(val)}
+                            </text>
+                          </g>
+                        );
+                      })}
+
+                      <line
+                        x1={DRILLDOWN_PAD_X}
+                        y1={DRILLDOWN_PAD_Y}
+                        x2={DRILLDOWN_PAD_X}
+                        y2={DRILLDOWN_H - DRILLDOWN_PAD_Y}
+                        stroke="#242424"
+                        strokeWidth="1"
+                      />
+                      <line
+                        x1={DRILLDOWN_PAD_X}
+                        y1={DRILLDOWN_H - DRILLDOWN_PAD_Y}
+                        x2={DRILLDOWN_W - 24}
+                        y2={DRILLDOWN_H - DRILLDOWN_PAD_Y}
+                        stroke="#242424"
+                        strokeWidth="1"
+                      />
+
+                      <polyline points={chartMeta.polyline} fill="none" stroke="#e5e5e5" strokeWidth="1.6" opacity="0.9" />
 
                       {chart.entry.price !== null && (
                         <>
-                          <line
-                            x1={markerX(chart.entry.timestamp, chart.windowStart, chart.windowEnd, 950)}
-                            y1="20"
-                            x2={markerX(chart.entry.timestamp, chart.windowStart, chart.windowEnd, 950)}
-                            y2="300"
-                            stroke="#22c55e"
-                            strokeWidth="1"
-                            strokeDasharray="4 4"
-                          />
-                          <circle
-                            cx={markerX(chart.entry.timestamp, chart.windowStart, chart.windowEnd, 950)}
-                            cy={markerY(chart.entry.price, chartMeta.min, chartMeta.max, 320)}
-                            r="4"
-                            fill="#22c55e"
-                          />
+                          {(() => {
+                            const ex = markerX(chart.entry.timestamp, chart.windowStart, chart.windowEnd, DRILLDOWN_W);
+                            const ey = markerY(chart.entry.price, chartMeta.min, chartMeta.max, DRILLDOWN_H);
+                            return (
+                              <>
+                                <line
+                                  x1={ex}
+                                  y1={DRILLDOWN_PAD_Y}
+                                  x2={ex}
+                                  y2={DRILLDOWN_H - DRILLDOWN_PAD_Y}
+                                  stroke="#3ee0a1"
+                                  strokeWidth="1"
+                                  strokeDasharray="4 4"
+                                />
+                                <circle cx={ex} cy={ey} r="4" fill="#3ee0a1" />
+                                <rect x={ex - 20} y={4} width="40" height="14" rx="3" fill="#141414" stroke="#3ee0a1" strokeWidth="0.75" />
+                                <text
+                                  x={ex}
+                                  y={13.5}
+                                  textAnchor="middle"
+                                  fill="#3ee0a1"
+                                  fontSize="8.5"
+                                  fontWeight="700"
+                                  fontFamily="var(--font-mono), monospace"
+                                >
+                                  ENTRY
+                                </text>
+                              </>
+                            );
+                          })()}
                         </>
                       )}
 
                       {chart.exit.price !== null && (
                         <>
-                          <line
-                            x1={markerX(chart.exit.timestamp, chart.windowStart, chart.windowEnd, 950)}
-                            y1="20"
-                            x2={markerX(chart.exit.timestamp, chart.windowStart, chart.windowEnd, 950)}
-                            y2="300"
-                            stroke="#f43f5e"
-                            strokeWidth="1"
-                            strokeDasharray="4 4"
-                          />
-                          <circle
-                            cx={markerX(chart.exit.timestamp, chart.windowStart, chart.windowEnd, 950)}
-                            cy={markerY(chart.exit.price, chartMeta.min, chartMeta.max, 320)}
-                            r="4"
-                            fill="#f43f5e"
-                          />
+                          {(() => {
+                            const xx = markerX(chart.exit.timestamp, chart.windowStart, chart.windowEnd, DRILLDOWN_W);
+                            const xy = markerY(chart.exit.price, chartMeta.min, chartMeta.max, DRILLDOWN_H);
+                            return (
+                              <>
+                                <line
+                                  x1={xx}
+                                  y1={DRILLDOWN_PAD_Y}
+                                  x2={xx}
+                                  y2={DRILLDOWN_H - DRILLDOWN_PAD_Y}
+                                  stroke="#ff6b81"
+                                  strokeWidth="1"
+                                  strokeDasharray="4 4"
+                                />
+                                <circle cx={xx} cy={xy} r="4" fill="#ff6b81" />
+                                <rect
+                                  x={xx - 18}
+                                  y={DRILLDOWN_H - 18}
+                                  width="36"
+                                  height="14"
+                                  rx="3"
+                                  fill="#141414"
+                                  stroke="#ff6b81"
+                                  strokeWidth="0.75"
+                                />
+                                <text
+                                  x={xx}
+                                  y={DRILLDOWN_H - 8.5}
+                                  textAnchor="middle"
+                                  fill="#ff6b81"
+                                  fontSize="8.5"
+                                  fontWeight="700"
+                                  fontFamily="var(--font-mono), monospace"
+                                >
+                                  EXIT
+                                </text>
+                              </>
+                            );
+                          })()}
                         </>
                       )}
                     </svg>
                   </div>
 
-                  <div className="mt-2 flex flex-wrap gap-2 text-xs">
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                     <a
                       href={`https://www.tradingview.com/chart/?symbol=MEXC:${parseSymbolForTv(selectedTrade.symbol)}.P`}
                       target="_blank"
                       rel="noreferrer"
-                      className="rounded border border-zinc-700 bg-[#12141c] px-3 py-1 text-zinc-300 hover:border-zinc-500"
+                      className="inline-flex items-center gap-1 rounded border border-[#242424] bg-[#141414] px-3 py-1 text-[#a3a3a3] transition-colors hover:border-[#383838] hover:text-[#e5e5e5]"
                     >
-                      Open TradingView
+                      <span>Open TradingView</span>
+                      <ExternalLinkIcon className="h-3 w-3" />
                     </a>
-                    <div className="rounded border border-zinc-800 bg-[#11131a] px-3 py-1 text-zinc-300">PnL: {money(selectedTrade.realizedPnl)}</div>
-                    <div className="rounded border border-zinc-800 bg-[#11131a] px-3 py-1 text-zinc-300">Leak flags: {leakDisplay(selectedTrade.leakFlags)}</div>
+                    <div className="rounded border border-[#1a1a1a] bg-[#141414] px-3 py-1 tabular-nums">
+                      <span className="text-[#737373]">PnL: </span>
+                      <span className={`font-semibold ${pnlColor(selectedTrade.realizedPnl)}`}>
+                        {money(selectedTrade.realizedPnl)}
+                      </span>
+                    </div>
+                    <div className="rounded border border-[#1a1a1a] bg-[#141414] px-3 py-1 text-[#a3a3a3]">
+                      <span className="text-[#737373]">Leak flags: </span>
+                      {leakDisplay(selectedTrade.leakFlags)}
+                    </div>
                     <button
+                      type="button"
+                      aria-pressed={showTvEmbed}
                       onClick={() => setShowTvEmbed((prev) => !prev)}
-                      className="rounded border border-cyan-600/40 bg-cyan-500/10 px-3 py-1 text-cyan-300"
+                      className={`inline-flex items-center gap-1 rounded border px-3 py-1 font-semibold transition-colors ${
+                        showTvEmbed
+                          ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                          : "border-[#242424] bg-[#141414] text-[#a3a3a3] hover:border-[#383838] hover:text-[#e5e5e5]"
+                      }`}
                     >
-                      {showTvEmbed ? "Hide TV" : "Show TV Dropdown"}
+                      <MonitorIcon className="h-3 w-3" />
+                      <span>{showTvEmbed ? "Hide TV" : "Show TV Dropdown"}</span>
                     </button>
                   </div>
 
                   {showTvEmbed && (
-                    <div className="mt-3 overflow-hidden rounded border border-zinc-800 bg-[#0a0d14]">
+                    <div className="mt-3 overflow-hidden rounded border border-[#1a1a1a] bg-[#0a0a0a]">
                       <iframe
                         title="TradingView dropdown chart"
-                        src={`https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(`MEXC:${parseSymbolForTv(selectedTrade.symbol)}.P`)}&interval=15&hidesidetoolbar=1&symboledit=1&saveimage=0&toolbarbg=131722&theme=dark&style=1&locale=en`}
-                        className="h-[460px] w-full"
+                        src={`https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent(`MEXC:${parseSymbolForTv(selectedTrade.symbol)}.P`)}&interval=15&hidesidetoolbar=1&symboledit=1&saveimage=0&toolbarbg=090b10&theme=dark&style=1&locale=en`}
+                        className="h-[460px] w-full border-0"
                         allow="clipboard-write"
                       />
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="p-5 text-sm text-zinc-500">No chart data in selected window.</div>
+                <div className="p-5 text-sm text-[#737373]">No chart data in selected window.</div>
               )}
             </section>
           </>
@@ -1172,9 +1784,9 @@ export default function JournalPage() {
 
 function StatCard({ label, value, accent }: { label: string; value: string; accent?: string }) {
   return (
-    <div className="rounded-xl border border-zinc-800/70 bg-[#0d0f14] p-3">
-      <div className="text-xs text-zinc-500">{label}</div>
-      <div className={`text-lg font-semibold ${accent ?? "text-zinc-100"}`}>{value}</div>
+    <div className="rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+      <div className="text-xs text-[#737373]">{label}</div>
+      <div className={`mt-0.5 text-lg font-semibold tabular-nums ${accent ?? "text-[#e5e5e5]"}`}>{value}</div>
     </div>
   );
 }

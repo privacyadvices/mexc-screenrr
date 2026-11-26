@@ -1,5 +1,5 @@
-import PerformersPage from "@/components/PerformersPage";
+import PerformersShell from "@/components/PerformersShell";
 
 export default function ScreenerPerformersPage() {
-  return <PerformersPage />;
+  return <PerformersShell />;
 }

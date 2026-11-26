@@ -87,7 +87,14 @@ export function formatPrice(price: number, priceScale?: number): string {
   if (!Number.isFinite(price)) return "—";
   if (price === 0) return "0.00";
   if (priceScale !== undefined && Number.isFinite(priceScale) && priceScale >= 0 && priceScale <= 10) {
-    return price.toFixed(priceScale);
+    const scale = Math.trunc(priceScale);
+    if (Math.abs(price) >= 100) {
+      return price.toLocaleString("en-US", {
+        minimumFractionDigits: scale,
+        maximumFractionDigits: scale,
+      });
+    }
+    return price.toFixed(scale);
   }
   const abs = Math.abs(price);
   if (abs >= 100) return price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -95,8 +102,262 @@ export function formatPrice(price: number, priceScale?: number): string {
   if (abs >= 0.01) return price.toFixed(4);
   if (abs >= 0.0001) return price.toFixed(6);
   if (abs >= 0.000001) return price.toFixed(8);
-  if (abs > 0) return price.toFixed(10).replace(/0+$/, "").replace(/\.$/, "");
+  if (abs > 0) {
+    const sign = price < 0 ? "-" : "";
+    const fixed = abs.toFixed(10).replace(/0+$/, "").replace(/\.$/, "");
+    if (fixed !== "0" && fixed !== "") return `${sign}${fixed}`;
+    const extended = abs.toFixed(14).replace(/0+$/, "").replace(/\.$/, "");
+    if (extended !== "0" && extended !== "") return `${sign}${extended}`;
+    return `${sign}<0.00000000000001`;
+  }
   return "0.00";
+}
+
+/**
+ * Self-contained `$`-prefixed price formatter with comma grouping for `>= 1,000`
+ * and adaptive precision for sub-dollar tokens.
+ * Returns `"—"` for `< 0`, `NaN`, or `±Infinity`, and `"$0.00"` for `0`.
+ */
+export function formatPriceDisplay(price: number, priceScale?: number): string {
+  if (!Number.isFinite(price) || price < 0) return "—";
+  if (price === 0) return "$0.00";
+  if (priceScale !== undefined && Number.isFinite(priceScale) && priceScale >= 0 && priceScale <= 10) {
+    const scale = Math.trunc(priceScale);
+    if (price >= 100) {
+      return `$${price.toLocaleString("en-US", {
+        minimumFractionDigits: scale,
+        maximumFractionDigits: scale,
+      })}`;
+    }
+    return `$${price.toFixed(scale)}`;
+  }
+  if (price >= 100) {
+    return `$${price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+  if (price >= 1) return `$${price.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+  if (price >= 0.01) return `$${price.toFixed(4)}`;
+  if (price >= 0.0001) return `$${price.toFixed(6)}`;
+  if (price >= 0.000001) return `$${price.toFixed(8)}`;
+  const fixed = price.toFixed(10).replace(/0+$/, "").replace(/\.$/, "");
+  if (fixed !== "0" && fixed !== "") return `$${fixed}`;
+  const extended = price.toFixed(14).replace(/0+$/, "").replace(/\.$/, "");
+  if (extended !== "0" && extended !== "") return `$${extended}`;
+  return "<$0.00000000000001";
+}
+
+/**
+ * Returns `true` when a raw decimal funding rate (`0.0001` = `0.01%`) is effectively neutral
+ * (`null`/`undefined`/non-finite or `|rate| < 1e-6`, i.e. `< 0.0001%`).
+ */
+export function isNeutralFunding(rate: number | null | undefined): boolean {
+  if (rate === null || rate === undefined || !Number.isFinite(rate)) return true;
+  return Math.abs(rate) < 1e-6;
+}
+
+const SECTOR_LABELS: Record<string, string> = {
+  // AI
+  ai: "AI",
+  aiagent: "AI Agents",
+  aiagents: "AI Agents",
+  aiapplicationlayer: "AI App",
+  aiapp: "AI App",
+  aicompute: "AI Compute",
+  aisemiconductors: "AI Chips",
+  aidata: "AI Data",
+  aiframework: "AI Framework",
+  aiinfrastructure: "AI Infra",
+  aiinfra: "AI Infra",
+  aimeme: "AI Meme",
+  // Exchange / Status
+  "0fees": "0-Fee",
+  "0fee": "0-Fee",
+  zerofee: "0-Fee",
+  zerofees: "0-Fee",
+  contractnew: "New",
+  new: "New",
+  newlisting: "New",
+  hot: "Hot",
+  innovation: "Innovation",
+  seed: "Seed",
+  monitoring: "Monitoring",
+  launchpad: "Launchpad",
+  launchpool: "Launchpool",
+  megadrop: "Megadrop",
+  // TradFi / Equities / Macro
+  tradfi: "TradFi",
+  stock: "Stocks",
+  stocks: "Stocks",
+  usstocks: "US Stocks",
+  usstock: "US Stocks",
+  hkstocks: "HK Stocks",
+  krstocks: "KR Stocks",
+  cnstocks: "CN Stocks",
+  jpstocks: "JP Stocks",
+  twstocks: "TW Stocks",
+  stockindex: "Indices",
+  indices: "Indices",
+  etf: "ETFs",
+  etfs: "ETFs",
+  preipo: "Pre-IPO",
+  stockmeme: "Stock Meme",
+  techgiants: "Tech Giants",
+  commodities: "Commodities",
+  commodity: "Commodities",
+  metals: "Metals",
+  metalsfutures: "Metals Futures",
+  oil: "Oil & Energy",
+  energy: "Energy",
+  forex: "Forex",
+  fx: "Forex",
+  // Crypto Sectors
+  meme: "Meme",
+  memes: "Meme",
+  memecoin: "Meme",
+  defi: "DeFi",
+  cefi: "CeFi",
+  layer0: "Layer 0",
+  l0: "Layer 0",
+  layer1: "Layer 1",
+  l1: "Layer 1",
+  layer2: "Layer 2",
+  l2: "Layer 2",
+  layer3: "Layer 3",
+  l3: "Layer 3",
+  gamefi: "GameFi",
+  gaming: "Gaming",
+  rwa: "RWA",
+  depin: "DePIN",
+  desci: "DeSci",
+  socialfi: "SocialFi",
+  infofi: "InfoFi",
+  payfi: "PayFi",
+  nft: "NFT",
+  nfts: "NFT",
+  metaverse: "Metaverse",
+  infrastructure: "Infra",
+  infra: "Infra",
+  oracle: "Oracle",
+  oracles: "Oracle",
+  dex: "DEX",
+  perpdex: "Perp DEX",
+  lending: "Lending",
+  liquidstaking: "Liquid Staking",
+  lsd: "Liquid Staking",
+  lst: "Liquid Staking",
+  restaking: "Restaking",
+  staking: "Staking",
+  privacy: "Privacy",
+  payments: "Payments",
+  payment: "Payments",
+  storage: "Storage",
+  zk: "ZK",
+  zeroknowledge: "ZK",
+  modular: "Modular",
+  interop: "Interop",
+  interoperability: "Interop",
+  bridge: "Bridge",
+  btc: "BTC Eco",
+  btcecosystem: "BTC Eco",
+  bitcoin: "BTC Eco",
+  eth: "ETH Eco",
+  ethecosystem: "ETH Eco",
+  ethereum: "ETH Eco",
+  sol: "SOL Eco",
+  solecosystem: "SOL Eco",
+  solana: "SOL Eco",
+  bnb: "BNB Chain",
+  bnbchain: "BNB Chain",
+  bsc: "BNB Chain",
+  ton: "TON Eco",
+  tonecosystem: "TON Eco",
+  sui: "Sui Eco",
+  suiecosystem: "Sui Eco",
+  base: "Base Eco",
+  baseecosystem: "Base Eco",
+  arbitrum: "Arbitrum",
+  arb: "Arbitrum",
+  pow: "PoW",
+  pos: "PoS",
+  dao: "DAO",
+  fantoken: "Fan Token",
+  sports: "Sports",
+  stablecoin: "Stablecoins",
+  stablecoins: "Stablecoins",
+  prediction: "Prediction",
+  predictionmarket: "Prediction",
+  brc20: "BRC-20",
+  runes: "Runes",
+  inscriptions: "Inscriptions",
+};
+
+const UPPERCASE_ACRONYMS = new Set([
+  "AI",
+  "NFT",
+  "RWA",
+  "DAO",
+  "ETF",
+  "IPO",
+  "ZK",
+  "DEX",
+  "CEX",
+  "FX",
+  "US",
+  "HK",
+  "KR",
+  "CN",
+  "JP",
+  "TW",
+  "BTC",
+  "ETH",
+  "SOL",
+  "TON",
+  "API",
+  "VC",
+]);
+
+const MIXED_CASE_TOKENS: Record<string, string> = {
+  defi: "DeFi",
+  cefi: "CeFi",
+  depin: "DePIN",
+  desci: "DeSci",
+  gamefi: "GameFi",
+  socialfi: "SocialFi",
+  infofi: "InfoFi",
+  payfi: "PayFi",
+  tradfi: "TradFi",
+  pow: "PoW",
+  pos: "PoS",
+};
+
+/**
+ * Normalizes raw sector/conceptPlate slugs (e.g., `"AIAPPLICATIONLAYER"`, `"mc-trade-zone-aicompute"`,
+ * `"0fees"`, `"usstocks"`) into human-readable labels (`"AI App"`, `"AI Compute"`, `"0-Fee"`, `"US Stocks"`).
+ */
+export function formatSectorLabel(sector: string): string {
+  if (typeof sector !== "string") return "";
+  const trimmed = sector.trim();
+  if (!trimmed) return "";
+
+  const stripped = trimmed.replace(/^mc-trade-zone-/i, "");
+  const normalizedKey = stripped.toLowerCase().replace(/[\s_-]+/g, "");
+  const mapped = SECTOR_LABELS[normalizedKey];
+  if (mapped) return mapped;
+
+  const words = stripped
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .split(/[\s_-]+/)
+    .filter(Boolean);
+
+  return words
+    .map((word) => {
+      const lower = word.toLowerCase();
+      if (MIXED_CASE_TOKENS[lower]) return MIXED_CASE_TOKENS[lower];
+      const upper = word.toUpperCase();
+      if (UPPERCASE_ACRONYMS.has(upper)) return upper;
+      return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+    })
+    .join(" ");
 }
 
 export function formatPercent(num: number | null | undefined, decimals = 2): string {

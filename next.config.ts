@@ -3,7 +3,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   turbopack: {
-    root: path.resolve(__dirname),
+    root:
+      typeof __dirname !== "undefined"
+        ? path.resolve(__dirname)
+        : process.cwd(),
   },
 };
 

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChartBar } from "@/app/api/klines/[exchange]/route";
 import type { ExchangeId } from "@/lib/exchange";
+import { ChevronDownIcon, ChevronRightIcon, CloseIcon, RulerIcon } from "@/components/TerminalIcons";
 
 type PerpChartProps = {
   exchange: ExchangeId;
@@ -548,14 +549,17 @@ export const PerpChart = React.memo(function PerpChart({
       // (+) Pin button next to right axis
       const plusW = 24;
       const plusX = plotW - plusW - 1;
-      ctx.fillStyle = "#525866";
+      ctx.fillStyle = "#1a1a1a";
+      ctx.strokeStyle = "#383838";
+      ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.roundRect(plusX, boxY, plusW, boxH, 4);
       ctx.fill();
+      ctx.stroke();
 
       const cx = plusX + plusW / 2;
       const cy = boxY + boxH / 2;
-      ctx.strokeStyle = "#f4f4f5";
+      ctx.strokeStyle = "#e5e5e5";
       ctx.lineWidth = 1.3;
       ctx.beginPath();
       ctx.arc(cx, cy, 7.5, 0, Math.PI * 2);
@@ -566,19 +570,22 @@ export const PerpChart = React.memo(function PerpChart({
       ctx.stroke();
 
       // Right axis Cursor Price + % Distance pill
-      ctx.fillStyle = "#4a505e";
+      ctx.fillStyle = "#242424";
+      ctx.strokeStyle = "#383838";
+      ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.roundRect(plotW + 1, boxY, RIGHT_AXIS_WIDTH - 3, boxH, 4);
       ctx.fill();
+      ctx.stroke();
 
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = "#e5e5e5";
       ctx.font = "700 11.5px Inter, -apple-system, sans-serif";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
       ctx.fillText(formatAxisPrice(cursorPrice, dec), plotW + 7, boxY + 11);
 
       const pctText = formatPctDistance(pctFromCurrent);
-      ctx.fillStyle = pctFromCurrent >= 0 ? "#6ee7b7" : "#fda4af";
+      ctx.fillStyle = pctFromCurrent >= 0 ? "#3ee0a1" : "#ff6b81";
       ctx.font = "700 11px Inter, -apple-system, sans-serif";
       ctx.fillText(pctText, plotW + 7, boxY + 25.5);
 
@@ -596,11 +603,11 @@ export const PerpChart = React.memo(function PerpChart({
         ctx.font = "600 10.5px Inter, sans-serif";
         const tw = ctx.measureText(timeText).width + 14;
         const tx = Math.max(4, Math.min(plotW - tw - 4, x - tw / 2));
-        ctx.fillStyle = "#4a505e";
+        ctx.fillStyle = "#242424";
         ctx.beginPath();
         ctx.roundRect(tx, totalPlotH + 2, tw, BOTTOM_AXIS_HEIGHT - 4, 3);
         ctx.fill();
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = "#e5e5e5";
         ctx.textAlign = "center";
         ctx.fillText(timeText, tx + tw / 2, totalPlotH + BOTTOM_AXIS_HEIGHT / 2);
       }
@@ -612,8 +619,8 @@ export const PerpChart = React.memo(function PerpChart({
         cursorPctElRef.current.textContent = pctText;
         cursorPctElRef.current.className =
           pctFromCurrent >= 0
-            ? "rounded px-1.5 py-0.2 font-bold bg-emerald-500/20 text-[#3ee0a1] border border-emerald-500/40"
-            : "rounded px-1.5 py-0.2 font-bold bg-rose-500/20 text-[#ff6b81] border border-rose-500/40";
+            ? "rounded px-1.5 py-0.5 font-bold bg-[#3ee0a1]/15 text-[#3ee0a1] border border-[#3ee0a1]/35"
+            : "rounded px-1.5 py-0.5 font-bold bg-[#ff6b81]/15 text-[#ff6b81] border border-[#ff6b81]/35";
       }
     } else if (cursorWrapElRef.current) {
       cursorWrapElRef.current.style.display = "none";
@@ -698,10 +705,10 @@ export const PerpChart = React.memo(function PerpChart({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // 1. Background
-    ctx.fillStyle = "#080a10";
+    ctx.fillStyle = "#0a0a0a";
     ctx.fillRect(0, 0, width, height);
 
-    ctx.fillStyle = "#0b0e16";
+    ctx.fillStyle = "#0f0f0f";
     ctx.fillRect(plotW, 0, RIGHT_AXIS_WIDTH, height);
 
     // 2. Horizontal price grid lines & right-axis labels
@@ -715,20 +722,20 @@ export const PerpChart = React.memo(function PerpChart({
       if (y < 14 || y > mainH - 14) continue;
       const p = yToPrice(y);
 
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.045)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, Math.round(y) + 0.5);
       ctx.lineTo(plotW, Math.round(y) + 0.5);
       ctx.stroke();
 
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.strokeStyle = "#242424";
       ctx.beginPath();
       ctx.moveTo(plotW, Math.round(y) + 0.5);
       ctx.lineTo(plotW + 4, Math.round(y) + 0.5);
       ctx.stroke();
 
-      ctx.fillStyle = "#71717a";
+      ctx.fillStyle = "#737373";
       ctx.fillText(formatAxisPrice(p, dec), plotW + 8, y);
     }
 
@@ -740,7 +747,7 @@ export const PerpChart = React.memo(function PerpChart({
       const x = indexToX(idx);
       if (x < 30 || x > plotW - 30) continue;
 
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.035)";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
       ctx.beginPath();
       ctx.moveTo(Math.round(x) + 0.5, 0);
       ctx.lineTo(Math.round(x) + 0.5, totalPlotH);
@@ -753,12 +760,12 @@ export const PerpChart = React.memo(function PerpChart({
           intv === "D" || intv === "1D"
             ? dt.toLocaleDateString("en-US", { month: "short", day: "numeric" })
             : dt.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-        ctx.fillStyle = "#71717a";
+        ctx.fillStyle = "#737373";
         ctx.fillText(label, x, totalPlotH + BOTTOM_AXIS_HEIGHT / 2);
       }
     }
 
-    // 4. Pinned User Target Levels (`⊕` clicked levels)
+    // 4. Pinned User Target Levels (clicked price targets)
     if (pins.length > 0 && curP > 0) {
       ctx.save();
       for (const lvl of pins) {
@@ -767,7 +774,7 @@ export const PerpChart = React.memo(function PerpChart({
         const pct = ((lvl.price - curP) / curP) * 100;
         const isUp = pct >= 0;
 
-        ctx.strokeStyle = "#38bdf8";
+        ctx.strokeStyle = "#a3a3a3";
         ctx.lineWidth = 1.25;
         ctx.setLineDash([4, 3]);
         ctx.beginPath();
@@ -775,14 +782,26 @@ export const PerpChart = React.memo(function PerpChart({
         ctx.lineTo(plotW, Math.round(y) + 0.5);
         ctx.stroke();
 
-        const label = `🎯 Target $${formatAxisPrice(lvl.price, dec)} (${formatPctDistance(pct)})`;
+        const label = `Target $${formatAxisPrice(lvl.price, dec)} (${formatPctDistance(pct)})`;
         ctx.font = "600 10.5px Inter, -apple-system, sans-serif";
-        const tw = ctx.measureText(label).width + 12;
-        ctx.fillStyle = "rgba(14, 116, 144, 0.85)";
-        ctx.fillRect(plotW - tw - 8, y - 9, tw, 18);
-        ctx.fillStyle = isUp ? "#a5f3fc" : "#fecdd3";
+        const tw = ctx.measureText(label).width + 22;
+        const bx = plotW - tw - 8;
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#141414";
+        ctx.strokeStyle = "#383838";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(bx, y - 9, tw, 18, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = isUp ? "#3ee0a1" : "#ff6b81";
+        ctx.beginPath();
+        ctx.arc(bx + 8, y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
         ctx.textAlign = "left";
-        ctx.fillText(label, plotW - tw - 2, y);
+        ctx.fillText(label, bx + 15, y);
       }
       ctx.restore();
     }
@@ -1005,7 +1024,7 @@ export const PerpChart = React.memo(function PerpChart({
     // 6. Optional RSI(14) Sub-pane
     if (rsiH > 0 && bArr.length > 15) {
       const rsiTop = mainH;
-      ctx.strokeStyle = "#1e2433";
+      ctx.strokeStyle = "#1a1a1a";
       ctx.beginPath();
       ctx.moveTo(0, rsiTop + 0.5);
       ctx.lineTo(width, rsiTop + 0.5);
@@ -1058,7 +1077,7 @@ export const PerpChart = React.memo(function PerpChart({
     }
 
     // 7. Dividers for Right Axis & Bottom Axis
-    ctx.strokeStyle = "#1e2433";
+    ctx.strokeStyle = "#1a1a1a";
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(plotW + 0.5, 0);
@@ -1372,89 +1391,137 @@ export const PerpChart = React.memo(function PerpChart({
   const latestMa60 = bars.length > 0 ? ma60Series[bars.length - 1] : null;
 
   return (
-    <div
-      ref={containerRef}
-      className="relative h-full w-full select-none overflow-hidden bg-[#080a10] overscroll-contain touch-none"
-      style={{ contain: "strict" }}
-    >
-      {/* Layer 1: GPU-composited Main Candlesticks & Studies Canvas */}
-      <canvas
-        ref={mainCanvasRef}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={() => {
-          mouseRef.current.active = false;
-          scheduleOverlayDraw();
-        }}
-        onDoubleClick={() => {
-          viewRef.current = {
-            visibleCount: 110,
-            rightOffsetBars: 6,
-            verticalScaleFactor: 1,
-            verticalPricePanOffset: 0,
-          };
-          rulerRef.current = null;
-          scheduleMainDraw();
-        }}
-        className="block h-full w-full cursor-crosshair will-change-transform"
-      />
+    <div className="flex h-full w-full flex-col overflow-hidden bg-[#0a0a0a] select-none">
+      {/* Non-Overlapping Wrapping HUD Bar above Plot Area */}
+      <div className="shrink-0 border-b border-[#1a1a1a] bg-[#0f0f0f] px-2.5 py-1.5">
+        {/* Row 1: Live OHLC + Cursor Telemetry (Left) & Zoom/Ruler Tools (Right) */}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] tabular-nums">
+            <span className="font-medium text-[#a3a3a3]">
+              <span className="mr-1 text-[#737373]">›</span>
+              <span ref={timeElRef}>{latestBar ? formatBarTimestamp(latestBar.time) : "—"}</span>
+            </span>
+            <span className="font-bold text-[#e5e5e5]">{displaySymbol}</span>
+            <div className="flex items-center gap-2 text-[11px] tabular-nums">
+              <span className="text-[#737373]">
+                O{" "}
+                <strong ref={openElRef} className="font-semibold text-[#e5e5e5]">
+                  {latestBar ? formatAxisPrice(latestBar.open, decimals) : "—"}
+                </strong>
+              </span>
+              <span className="text-[#737373]">
+                H{" "}
+                <strong ref={highElRef} className="font-semibold text-[#e5e5e5]">
+                  {latestBar ? formatAxisPrice(latestBar.high, decimals) : "—"}
+                </strong>
+              </span>
+              <span className="text-[#737373]">
+                L{" "}
+                <strong ref={lowElRef} className="font-semibold text-[#e5e5e5]">
+                  {latestBar ? formatAxisPrice(latestBar.low, decimals) : "—"}
+                </strong>
+              </span>
+              <span className="text-[#737373]">
+                C{" "}
+                <strong
+                  ref={closeElRef}
+                  className={!latestBar || latestBar.close >= latestBar.open ? "text-[#3ee0a1]" : "text-[#ff6b81]"}
+                >
+                  {latestBar ? formatAxisPrice(latestBar.close, decimals) : "—"}
+                </strong>
+              </span>
+            </div>
 
-      {/* Layer 2: Ultra-fast Transparent Crosshair, % Telemetry & Ruler Overlay Canvas */}
-      <canvas
-        ref={overlayCanvasRef}
-        className="pointer-events-none absolute inset-0 block h-full w-full will-change-transform"
-      />
-
-      {/* Top-Left Live Legend: Timestamp + OHLC + MA36 / MA60 (Updated via Direct DOM Refs at 120fps) */}
-      <div className="pointer-events-none absolute left-2.5 top-2 flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-zinc-800/80 bg-[#090c14]/90 px-2.5 py-1 text-[11px]">
-          <span className="font-mono text-[11px] font-medium text-zinc-200 tabular-nums">
-            <span className="mr-1 text-zinc-400">›</span>
-            <span ref={timeElRef}>{latestBar ? formatBarTimestamp(latestBar.time) : "—"}</span>
-          </span>
-          <span className="font-bold text-zinc-100">{displaySymbol}</span>
-          <div className="flex items-center gap-2 text-[11px] tabular-nums">
-            <span className="text-zinc-400">
-              O <strong ref={openElRef} className="text-zinc-200">{latestBar ? formatAxisPrice(latestBar.open, decimals) : "—"}</strong>
-            </span>
-            <span className="text-zinc-400">
-              H <strong ref={highElRef} className="text-zinc-200">{latestBar ? formatAxisPrice(latestBar.high, decimals) : "—"}</strong>
-            </span>
-            <span className="text-zinc-400">
-              L <strong ref={lowElRef} className="text-zinc-200">{latestBar ? formatAxisPrice(latestBar.low, decimals) : "—"}</strong>
-            </span>
-            <span className="text-zinc-400">
-              C{" "}
-              <strong
-                ref={closeElRef}
-                className={!latestBar || latestBar.close >= latestBar.open ? "text-[#3ee0a1]" : "text-[#ff6b81]"}
-              >
-                {latestBar ? formatAxisPrice(latestBar.close, decimals) : "—"}
-              </strong>
-            </span>
+            <div
+              ref={cursorWrapElRef}
+              style={{ display: "none" }}
+              className="items-center gap-1.5 border-l border-[#242424] pl-2 text-[11px] tabular-nums"
+            >
+              <span className="text-[10px] uppercase text-[#737373]">Cursor:</span>
+              <span ref={cursorPriceElRef} className="font-bold text-[#e5e5e5]" />
+              <span ref={cursorPctElRef} className="rounded px-1.5 py-0.5 font-bold" />
+            </div>
           </div>
 
-          <div
-            ref={cursorWrapElRef}
-            style={{ display: "none" }}
-            className="items-center gap-1.5 border-l border-zinc-700/80 pl-2 text-[11px] tabular-nums"
-          >
-            <span className="text-[10px] uppercase text-zinc-400">Cursor:</span>
-            <span ref={cursorPriceElRef} className="font-bold text-white" />
-            <span ref={cursorPctElRef} className="rounded px-1.5 py-0.2 font-bold" />
+          <div className="flex shrink-0 flex-wrap items-center gap-1 text-[10px]">
+            <button
+              type="button"
+              onClick={() => zoomHorizontalBy(0.75)}
+              aria-label="Zoom in candles"
+              className="rounded border border-[#242424] bg-[#141414] px-2 py-0.5 font-bold text-[#e5e5e5] transition-colors hover:border-[#383838] hover:bg-[#171717]"
+              title="Zoom In candles (or scroll mouse wheel up over chart)"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              onClick={() => zoomHorizontalBy(1.33)}
+              aria-label="Zoom out candles"
+              className="rounded border border-[#242424] bg-[#141414] px-2 py-0.5 font-bold text-[#e5e5e5] transition-colors hover:border-[#383838] hover:bg-[#171717]"
+              title="Zoom Out candles (or scroll mouse wheel down over chart)"
+            >
+              -
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                viewRef.current = {
+                  visibleCount: 110,
+                  rightOffsetBars: 6,
+                  verticalScaleFactor: 1,
+                  verticalPricePanOffset: 0,
+                };
+                rulerRef.current = null;
+                scheduleMainDraw();
+              }}
+              aria-label="Auto Fit — reset chart zoom"
+              className="rounded border border-transparent px-1.5 py-0.5 font-semibold text-[#a3a3a3] transition-colors hover:border-[#242424] hover:bg-[#141414] hover:text-[#e5e5e5]"
+              title="Reset chart zoom to auto-fit candles (or double-click chart)"
+            >
+              Auto Fit
+            </button>
+            <button
+              type="button"
+              onClick={() => setRulerMode((v) => !v)}
+              aria-pressed={rulerMode}
+              className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-semibold transition-colors ${
+                rulerMode
+                  ? "border-[#f59e0b]/40 bg-[#f59e0b]/15 text-[#f59e0b]"
+                  : "border-transparent text-[#a3a3a3] hover:border-[#242424] hover:bg-[#141414] hover:text-[#e5e5e5]"
+              }`}
+              title="Measure % distance between any two points (or hold Shift + Drag)"
+            >
+              <RulerIcon className="h-3 w-3" />
+              <span>Measure</span>
+            </button>
+            {pinnedLevels.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setPinnedLevels([])}
+                className="inline-flex items-center gap-1 rounded border border-[#ff6b81]/35 bg-[#ff6b81]/10 px-1.5 py-0.5 font-semibold text-[#ff6b81] transition-colors hover:bg-[#ff6b81]/20"
+                title="Clear pinned target lines"
+              >
+                <CloseIcon className="h-3 w-3" />
+                <span>Clear Pins ({pinnedLevels.length})</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* Row 2: Interactive `▾ MA  MA36  MA60` Legend */}
-        <div className="pointer-events-auto flex w-fit items-center gap-2 rounded-md border border-zinc-800/80 bg-[#090c14]/90 px-2.5 py-1 text-[11.5px] tabular-nums">
+        {/* Row 2: Interactive MA Legend */}
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
           <button
             type="button"
             onClick={() => setMaLegendExpanded((v) => !v)}
-            className="flex items-center gap-1 font-semibold text-zinc-200 hover:text-white"
+            aria-expanded={maLegendExpanded}
+            className="flex items-center gap-1 font-semibold text-[#a3a3a3] transition-colors hover:text-[#e5e5e5]"
             title="Collapse or expand MA indicator row"
           >
-            <span className="text-[10px] text-zinc-400">{maLegendExpanded ? "▾" : "▸"}</span>
+            {maLegendExpanded ? (
+              <ChevronDownIcon className="h-3 w-3 text-[#737373]" />
+            ) : (
+              <ChevronRightIcon className="h-3 w-3 text-[#737373]" />
+            )}
             <span>MA</span>
           </button>
 
@@ -1463,13 +1530,14 @@ export const PerpChart = React.memo(function PerpChart({
               <button
                 type="button"
                 onClick={() => onToggleStudy?.("MA36")}
-                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-all ${
-                  showMa36 ? "bg-[#f23645]/15 ring-1 ring-[#f23645]/50" : "opacity-55 hover:opacity-90"
+                aria-pressed={showMa36}
+                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors ${
+                  showMa36 ? "bg-[#f23645]/15 ring-1 ring-[#f23645]/45" : "opacity-60 hover:opacity-100"
                 }`}
                 title={showMa36 ? "MA36 is ON — Click to hide MA36 line" : "Click to enable MA36 line on chart"}
               >
                 <span className="h-2 w-2 rounded-full bg-[#f23645]" />
-                <span className="font-medium text-zinc-200">MA36:</span>
+                <span className="font-medium text-[#e5e5e5]">MA36:</span>
                 <span ref={ma36ValElRef} className="font-semibold text-[#f23645]">
                   {showMa36
                     ? latestMa36 !== null && latestMa36 !== undefined
@@ -1482,13 +1550,14 @@ export const PerpChart = React.memo(function PerpChart({
               <button
                 type="button"
                 onClick={() => onToggleStudy?.("MA60")}
-                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-all ${
-                  showMa60 ? "bg-[#a855f7]/15 ring-1 ring-[#a855f7]/50" : "opacity-55 hover:opacity-90"
+                aria-pressed={showMa60}
+                className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors ${
+                  showMa60 ? "bg-[#a855f7]/15 ring-1 ring-[#a855f7]/45" : "opacity-60 hover:opacity-100"
                 }`}
                 title={showMa60 ? "MA60 is ON — Click to hide MA60 line" : "Click to enable MA60 line on chart"}
               >
                 <span className="h-2 w-2 rounded-full bg-[#a855f7]" />
-                <span className="font-medium text-zinc-200">MA60:</span>
+                <span className="font-medium text-[#e5e5e5]">MA60:</span>
                 <span ref={ma60ValElRef} className="font-semibold text-[#a855f7]">
                   {showMa60
                     ? latestMa60 !== null && latestMa60 !== undefined
@@ -1502,56 +1571,24 @@ export const PerpChart = React.memo(function PerpChart({
         </div>
       </div>
 
-      {/* Top-Right Quick MA36/MA60 & Zoom/Ruler Controls */}
-      <div className="absolute right-[104px] top-2 flex flex-wrap items-center gap-1 rounded-md border border-zinc-800/90 bg-[#090c14]/90 p-1 text-[10px]">
-        <button
-          type="button"
-          onClick={() => onToggleStudy?.("MA36")}
-          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-semibold transition-colors ${
-            showMa36
-              ? "bg-[#f23645]/20 text-[#ff8a93] border border-[#f23645]/50"
-              : "text-zinc-400 hover:text-zinc-200"
-          }`}
-          title="Toggle MA 36 line on chart"
-        >
-          <span className="h-1.5 w-1.5 rounded-full bg-[#f23645]" />
-          <span>MA36</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onToggleStudy?.("MA60")}
-          className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-semibold transition-colors ${
-            showMa60
-              ? "bg-[#a855f7]/20 text-[#d8b4fe] border border-[#a855f7]/50"
-              : "text-zinc-400 hover:text-zinc-200"
-          }`}
-          title="Toggle MA 60 line on chart"
-        >
-          <span className="h-1.5 w-1.5 rounded-full bg-[#a855f7]" />
-          <span>MA60</span>
-        </button>
-
-        <div className="mx-0.5 h-3 w-px bg-zinc-800" />
-
-        <button
-          type="button"
-          onClick={() => zoomHorizontalBy(0.75)}
-          className="rounded border border-zinc-700/80 bg-[#101420] px-1.5 py-0.5 font-bold text-zinc-200 hover:bg-zinc-800 hover:text-white"
-          title="Zoom In candles (or scroll mouse wheel up over chart)"
-        >
-          ＋
-        </button>
-        <button
-          type="button"
-          onClick={() => zoomHorizontalBy(1.33)}
-          className="rounded border border-zinc-700/80 bg-[#101420] px-1.5 py-0.5 font-bold text-zinc-200 hover:bg-zinc-800 hover:text-white"
-          title="Zoom Out candles (or scroll mouse wheel down over chart)"
-        >
-          －
-        </button>
-        <button
-          type="button"
-          onClick={() => {
+      {/* Dual-Canvas Plot Area */}
+      <div
+        ref={containerRef}
+        className="relative min-h-0 flex-1 overflow-hidden bg-[#0a0a0a] overscroll-contain touch-none"
+        style={{ contain: "strict" }}
+      >
+        {/* Layer 1: GPU-composited Main Candlesticks & Studies Canvas */}
+        <canvas
+          ref={mainCanvasRef}
+          aria-label={`${displaySymbol} ${interval} perpetual price chart`}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          onMouseLeave={() => {
+            mouseRef.current.active = false;
+            scheduleOverlayDraw();
+          }}
+          onDoubleClick={() => {
             viewRef.current = {
               visibleCount: 110,
               rightOffsetBars: 6,
@@ -1561,45 +1598,26 @@ export const PerpChart = React.memo(function PerpChart({
             rulerRef.current = null;
             scheduleMainDraw();
           }}
-          className="rounded px-1.5 py-0.5 font-semibold text-zinc-400 hover:bg-zinc-800 hover:text-white"
-          title="Reset chart zoom to auto-fit candles (or double-click chart)"
-        >
-          Auto Fit
-        </button>
-        <button
-          type="button"
-          onClick={() => setRulerMode((v) => !v)}
-          className={`rounded px-2 py-0.5 font-semibold transition-colors ${
-            rulerMode
-              ? "bg-amber-500/25 text-amber-200 border border-amber-500/40"
-              : "text-zinc-400 hover:text-zinc-200"
-          }`}
-          title="Measure % distance between any two points (or hold Shift + Drag)"
-        >
-          📏 Measure
-        </button>
-        {pinnedLevels.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setPinnedLevels([])}
-            className="rounded bg-rose-500/20 px-1.5 py-0.5 font-semibold text-rose-300 hover:bg-rose-500/30"
-            title="Clear pinned target lines"
-          >
-            Clear Pins ({pinnedLevels.length})
-          </button>
+          className="block h-full w-full cursor-crosshair will-change-transform"
+        />
+
+        {/* Layer 2: Ultra-fast Transparent Crosshair, % Telemetry & Ruler Overlay Canvas */}
+        <canvas
+          ref={overlayCanvasRef}
+          className="pointer-events-none absolute inset-0 block h-full w-full will-change-transform"
+        />
+
+        {loading && bars.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0a0a0a]/75 text-xs text-[#a3a3a3]">
+            Loading {displaySymbol} candles...
+          </div>
+        )}
+        {error && bars.length === 0 && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#0a0a0a]/85 text-xs text-[#ff6b81]">
+            {error}
+          </div>
         )}
       </div>
-
-      {loading && bars.length === 0 && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#080a10]/70 text-xs text-zinc-400">
-          Loading {displaySymbol} candles...
-        </div>
-      )}
-      {error && bars.length === 0 && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#080a10]/80 text-xs text-rose-300">
-          {error}
-        </div>
-      )}
     </div>
   );
 });

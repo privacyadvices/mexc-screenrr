@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import React, { memo, useState } from "react";
 import type { ExchangeId } from "@/lib/exchange";
 import { EXCHANGE_LABEL, toDisplaySymbol } from "@/lib/exchange";
@@ -8,10 +9,23 @@ import {
   formatFilterFieldLabel,
   formatFilterRuleSummary,
   formatFilterThreshold,
+  formatPriceDisplay,
   parseFilterInput,
   parseShorthandNumber,
   type CompareOp,
 } from "@/lib/screener";
+import {
+  BoltIcon,
+  ChartIcon,
+  CheckIcon,
+  CloseIcon,
+  FilterIcon,
+  FlameIcon,
+  StarIcon,
+  TrashIcon,
+  VolumeOffIcon,
+  VolumeUpIcon,
+} from "@/components/TerminalIcons";
 
 
 export type SoundId = "boop" | "bell" | "ding" | "alert" | "chime";
@@ -80,7 +94,7 @@ export const Sparkline24h = memo(
   }) {
     if (!points || points.length < 2) {
       return (
-        <span className="block w-[92px] text-center text-xs text-[#606060]" title="24h trend unavailable">
+        <span className="block w-[92px] text-center text-xs text-[#737373]" title="24h trend unavailable">
           —
         </span>
       );
@@ -140,16 +154,6 @@ export const Sparkline24h = memo(
     ((prev.change24hPct ?? 0) >= 0) === ((next.change24hPct ?? 0) >= 0),
 );
 
-const AVATAR_PALETTE = [
-  "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
-  "bg-cyan-500/20 text-cyan-300 border-cyan-500/30",
-  "bg-amber-500/20 text-amber-300 border-amber-500/30",
-  "bg-purple-500/20 text-purple-300 border-purple-500/30",
-  "bg-rose-500/20 text-rose-300 border-rose-500/30",
-  "bg-blue-500/20 text-blue-300 border-blue-500/30",
-  "bg-indigo-500/20 text-indigo-300 border-indigo-500/30",
-];
-
 export const TokenAvatar = memo(function TokenAvatar({
   symbol,
   iconUrl,
@@ -157,34 +161,30 @@ export const TokenAvatar = memo(function TokenAvatar({
   symbol: string;
   iconUrl?: string | null;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const failed = Boolean(iconUrl && failedSrc === iconUrl);
   const clean = symbol
     .replace(/_USDT$/, "")
     .replace(/USDT$/, "")
     .replace(/^(1000000|100000|10000|1000|100)/, "");
   const initials = (clean.slice(0, 2) || "??").toUpperCase();
-  let hash = 0;
-  for (let i = 0; i < symbol.length; i++) {
-    hash = (hash * 31 + symbol.charCodeAt(i)) >>> 0;
-  }
-  const colorCls = AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
 
   if (iconUrl && !failed) {
     return (
-      <img
+      <Image
         src={iconUrl}
         alt={initials}
-        loading="lazy"
-        onError={() => setFailed(true)}
-        className="h-4 w-4 shrink-0 rounded-full bg-[#151821] object-cover"
+        width={16}
+        height={16}
+        unoptimized
+        onError={() => setFailedSrc(iconUrl)}
+        className="h-4 w-4 shrink-0 rounded-full bg-[#141414] object-cover"
       />
     );
   }
 
   return (
-    <span
-      className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border text-[8px] font-bold leading-none ${colorCls}`}
-    >
+    <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[#242424] bg-[#1a1a1a] text-[8px] font-bold leading-none text-[#a3a3a3]">
       {initials}
     </span>
   );
@@ -203,7 +203,7 @@ export function ExchangeBadgeIcon({
     // Official MEXC overlapping dual-peak mountain wave logo
     return (
       <span
-        className={`inline-flex ${dim} shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#0c1a38] to-[#061024] ring-1 ring-[#1f6fff]/40 shadow-[0_0_8px_rgba(22,119,255,0.25)]`}
+        className={`inline-flex ${dim} shrink-0 items-center justify-center rounded-full bg-[#141414] ring-1 ring-[#242424]`}
       >
         <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none">
           <defs>
@@ -233,7 +233,7 @@ export function ExchangeBadgeIcon({
     // Official Bybit dark badge with crisp white geometric B + signature #F7A600 yellow vertical bar
     return (
       <span
-        className={`inline-flex ${dim} shrink-0 items-center justify-center rounded-full bg-[#12141a] ring-1 ring-[#f7a600]/45 shadow-[0_0_8px_rgba(247,166,0,0.2)]`}
+        className={`inline-flex ${dim} shrink-0 items-center justify-center rounded-full bg-[#141414] ring-1 ring-[#242424]`}
       >
         <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none">
           <path
@@ -250,7 +250,7 @@ export function ExchangeBadgeIcon({
     // Official Gate.io blue-teal open-gate ring + geometric quadrant emblem
     return (
       <span
-        className={`inline-flex ${dim} shrink-0 items-center justify-center rounded-full bg-[#0b1526] ring-1 ring-[#2354E6]/55 shadow-[0_0_8px_rgba(35,84,230,0.28)]`}
+        className={`inline-flex ${dim} shrink-0 items-center justify-center rounded-full bg-[#141414] ring-1 ring-[#242424]`}
       >
         <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none">
           <path
@@ -264,10 +264,10 @@ export function ExchangeBadgeIcon({
   }
 
   if (exchange === "binance") {
-    // Official Binance 5-diamond emblem inside a dark gold-ringed badge
+    // Official Binance 5-diamond emblem inside a dark badge
     return (
       <span
-        className={`inline-flex ${dim} shrink-0 items-center justify-center rounded-full bg-[#17140a] ring-1 ring-[#F0B90B]/45 shadow-[0_0_8px_rgba(240,185,11,0.22)]`}
+        className={`inline-flex ${dim} shrink-0 items-center justify-center rounded-full bg-[#141414] ring-1 ring-[#242424]`}
       >
         <svg viewBox="0 0 24 24" fill="#F0B90B" className="h-3 w-3">
           <path d="M12 3L8.5 6.5L10.6 8.6L12 7.2L13.4 8.6L15.5 6.5L12 3ZM6.5 8.5L3 12L6.5 15.5L8.6 13.4L7.2 12L8.6 10.6L6.5 8.5ZM17.5 8.5L15.4 10.6L16.8 12L15.4 13.4L17.5 15.5L21 12L17.5 8.5ZM12 9.8L9.8 12L12 14.2L14.2 12L12 9.8ZM10.6 15.4L8.5 17.5L12 21L15.5 17.5L13.4 15.4L12 16.8L10.6 15.4Z" />
@@ -276,10 +276,10 @@ export function ExchangeBadgeIcon({
     );
   }
 
-  // Official Hyperliquid mint-teal asymmetric infinity droplet emblem on deep forest-teal badge
+  // Official Hyperliquid mint-teal asymmetric infinity droplet emblem
   return (
     <span
-      className={`inline-flex ${dim} shrink-0 items-center justify-center rounded-full bg-[#07221d] ring-1 ring-[#50e3c2]/45 shadow-[0_0_8px_rgba(80,227,194,0.25)]`}
+      className={`inline-flex ${dim} shrink-0 items-center justify-center rounded-full bg-[#141414] ring-1 ring-[#242424]`}
     >
       <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none">
         <path
@@ -333,28 +333,26 @@ function OrionCheckTile({
       disabled={disabled}
       onClick={onToggle}
       title={title}
-      className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-left transition-all select-none ${
+      className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-left transition-colors select-none ${
         disabled
-          ? "cursor-not-allowed border-[#1c1e26] bg-[#121318] opacity-65"
+          ? "cursor-not-allowed border-[#1a1a1a] bg-[#0f0f0f] opacity-55"
           : checked
-            ? "cursor-pointer border-[#2563eb]/40 bg-[#141722] hover:bg-[#191d2b]"
-            : "cursor-pointer border-[#191b22] bg-[#111217] hover:border-[#272a35] hover:bg-[#161820]"
+            ? "cursor-pointer border-[#383838] bg-[#141414] hover:bg-[#171717]"
+            : "cursor-pointer border-[#1a1a1a] bg-[#0f0f0f] hover:border-[#242424] hover:bg-[#141414]"
       }`}
     >
       <span
         className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors ${
           disabled
-            ? "border-[#52525b] bg-[#3f3f46] text-[#18181b]"
+            ? "border-[#2e2e2e] bg-[#1a1a1a] text-[#737373]"
             : checked
-              ? "border-[#2563eb] bg-[#2563eb] text-white shadow-[0_0_8px_rgba(37,99,235,0.35)]"
-              : "border-[#3f3f46] bg-[#18181b] text-transparent"
+              ? "border-[#e5e5e5] bg-[#e5e5e5] text-[#0a0a0a]"
+              : "border-[#2e2e2e] bg-[#0a0a0a] text-transparent"
         }`}
       >
-        <svg className="h-3 w-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.5">
-          <polyline points="3.5 8.5 6.5 11.5 12.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
+        <CheckIcon className="h-3 w-3" />
       </span>
-      <span className={`text-[13px] font-medium ${checked ? "text-[#f4f4f5]" : "text-[#a1a1aa]"}`}>
+      <span className={`text-[13px] font-medium ${checked ? "text-[#e5e5e5]" : "text-[#a3a3a3]"}`}>
         {label}
       </span>
     </button>
@@ -412,29 +410,33 @@ export function OrionColumnVisibilityDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[1px]" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[1px]" onClick={onClose}>
       <div
-        className="flex h-full w-full max-w-[410px] flex-col border-l border-[#1f2430] bg-[#0a0b0e] shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Column Visibility"
+        className="flex h-full w-full max-w-[410px] flex-col border-l border-[#242424] bg-[#0a0a0a]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#1a1d26] px-4 py-3.5">
-          <span className="text-[15px] font-semibold text-[#f4f4f5]">Column Visibility</span>
+        <div className="flex items-center justify-between border-b border-[#1a1a1a] bg-[#0f0f0f] px-4 py-3">
+          <span className="text-[14px] font-semibold text-[#e5e5e5]">Column Visibility</span>
           <button
+            type="button"
             onClick={onClose}
-            className="rounded p-1 text-xl leading-none text-[#71717a] hover:bg-[#181b24] hover:text-[#f4f4f5]"
+            className="rounded p-1 text-[#737373] transition-colors hover:bg-[#171717] hover:text-[#e5e5e5]"
             aria-label="Close Column Visibility"
           >
-            ×
+            <CloseIcon className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Scrollable Body matching Orion Screenshot */}
-        <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
+        {/* Scrollable Body */}
+        <div className="terminal-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-3.5">
           {/* CORE Section */}
           <div>
             <div className="mb-2.5 flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#71717a]">CORE</span>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#737373]">CORE</span>
               <button
                 type="button"
                 onClick={toggleAllOrionCore}
@@ -472,10 +474,10 @@ export function OrionColumnVisibilityDrawer({
 
             {/* Extra MEXC Alpha Core Columns */}
             {extraAlphaCols.length > 0 && (
-              <div className="mt-3.5 border-t border-[#181b24] pt-3">
+              <div className="mt-3.5 border-t border-[#1a1a1a] pt-3">
                 <div className="mb-2 flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#71717a]">
-                    MCAP RATIOS & EXTRA ALPHA
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+                    MCAP RATIOS &amp; EXTRA ALPHA
                   </span>
                   <button
                     type="button"
@@ -504,13 +506,13 @@ export function OrionColumnVisibilityDrawer({
             )}
           </div>
 
-          {/* All 11 Timeframe Metric Groups matching Orion Screenshot */}
+          {/* All 11 Timeframe Metric Groups */}
           {groups.map((g) => {
             const allOn = groupAllOn(g.key);
             return (
-              <div key={g.key} className="border-t border-[#181b24] pt-3.5">
+              <div key={g.key} className="border-t border-[#1a1a1a] pt-3.5">
                 <div className="mb-2.5 flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#71717a]">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
                     {g.menuLabel}
                   </span>
                   <button
@@ -525,7 +527,7 @@ export function OrionColumnVisibilityDrawer({
                     {allOn ? "Hide All" : "Show All"}
                   </button>
                 </div>
-                <div className="grid grid-cols-5 gap-2">
+                <div className="grid grid-cols-4 gap-1.5">
                   {g.timeframes.map((tf) => {
                     const key = `${g.key}:${tf}`;
                     const checked = visible.has(key);
@@ -544,27 +546,27 @@ export function OrionColumnVisibilityDrawer({
           })}
         </div>
 
-        {/* Bottom Footer Presets matching Orion Screenshot */}
-        <div className="border-t border-[#1a1d26] bg-[#0d0f14] p-3">
+        {/* Bottom Footer Presets */}
+        <div className="border-t border-[#1a1a1a] bg-[#0f0f0f] p-3">
           <div className="flex gap-2">
             <button
               type="button"
               onClick={() => onApplyPreset("all")}
-              className="flex-1 rounded-md bg-[#171a24] py-2 text-xs font-medium text-[#d4d4d8] hover:bg-[#222634] hover:text-white"
+              className="flex-1 rounded-md border border-[#242424] bg-[#141414] py-2 text-xs font-medium text-[#e5e5e5] transition-colors hover:border-[#383838] hover:bg-[#171717]"
             >
               All
             </button>
             <button
               type="button"
               onClick={() => onApplyPreset("orionDefault")}
-              className="flex-1 rounded-md bg-[#171a24] py-2 text-xs font-medium text-[#d4d4d8] hover:bg-[#222634] hover:text-white"
+              className="flex-1 rounded-md border border-[#242424] bg-[#141414] py-2 text-xs font-medium text-[#e5e5e5] transition-colors hover:border-[#383838] hover:bg-[#171717]"
             >
               Defaults
             </button>
             <button
               type="button"
               onClick={() => onApplyPreset("coreOnly")}
-              className="flex-1 rounded-md bg-[#171a24] py-2 text-xs font-medium text-[#d4d4d8] hover:bg-[#222634] hover:text-white"
+              className="flex-1 rounded-md border border-[#242424] bg-[#141414] py-2 text-xs font-medium text-[#e5e5e5] transition-colors hover:border-[#383838] hover:bg-[#171717]"
             >
               Core Only
             </button>
@@ -573,23 +575,26 @@ export function OrionColumnVisibilityDrawer({
             <button
               type="button"
               onClick={() => onApplyPreset("scalper")}
-              className="flex-1 rounded border border-[#222634] bg-[#11131a] py-1 text-[11px] text-cyan-300 hover:bg-cyan-500/10"
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-[#242424] bg-[#141414] py-1.5 text-[11px] font-medium text-[#a3a3a3] transition-colors hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5]"
             >
-              ⚡ Scalper
+              <BoltIcon className="h-3 w-3" />
+              <span>Scalper</span>
             </button>
             <button
               type="button"
               onClick={() => onApplyPreset("orderflow")}
-              className="flex-1 rounded border border-[#222634] bg-[#11131a] py-1 text-[11px] text-emerald-300 hover:bg-emerald-500/10"
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-[#242424] bg-[#141414] py-1.5 text-[11px] font-medium text-[#a3a3a3] transition-colors hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5]"
             >
-              📊 Orderflow
+              <ChartIcon className="h-3 w-3" />
+              <span>Orderflow</span>
             </button>
             <button
               type="button"
               onClick={() => onApplyPreset("momentum")}
-              className="flex-1 rounded border border-[#222634] bg-[#11131a] py-1 text-[11px] text-amber-300 hover:bg-amber-500/10"
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded border border-[#242424] bg-[#141414] py-1.5 text-[11px] font-medium text-[#a3a3a3] transition-colors hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5]"
             >
-              🚀 Momentum
+              <FlameIcon className="h-3 w-3" />
+              <span>Momentum</span>
             </button>
           </div>
         </div>
@@ -694,215 +699,256 @@ export function OrionAlertsDrawer({
   };
 
   return (
-    <div className="fixed inset-y-0 right-0 z-50 flex w-full max-w-[430px] flex-col border-l border-[#1f2430] bg-[#0a0b0e] shadow-2xl">
-      <div className="flex items-center justify-between border-b border-[#1a1d26] px-4 py-3">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-[#e4e4e7]">Real-Time Market Alerts</span>
-          <span className="rounded bg-[#3ee0a1]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#3ee0a1]">
-            {EXCHANGE_LABEL[exchange]}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onToggleSound}
-            className={`rounded border px-2 py-1 text-[11px] font-medium ${
-              soundEnabled
-                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                : "border-zinc-700 bg-zinc-800/60 text-zinc-400"
-            }`}
-          >
-            {soundEnabled ? "🔊 Audio ON" : "🔇 Audio Muted"}
-          </button>
-          <button
-            onClick={onClose}
-            className="rounded p-1 text-lg leading-none text-[#71717a] hover:bg-[#181b24] hover:text-[#e4e4e7]"
-          >
-            ×
-          </button>
-        </div>
-      </div>
-
-      <div className="flex-1 space-y-4 overflow-y-auto p-4">
-        {/* Live Triggered Feed */}
-        <div>
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Triggered Alerts Feed ({events.length})
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-[1px]" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Real-Time Market Alerts"
+        className="flex h-full w-full max-w-[430px] flex-col border-l border-[#242424] bg-[#0a0a0a]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-[#1a1a1a] bg-[#0f0f0f] px-4 py-3">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-[#e5e5e5]">Real-Time Market Alerts</span>
+            <span className="rounded border border-[#242424] bg-[#141414] px-1.5 py-0.5 text-[10px] font-semibold text-[#a3a3a3]">
+              {EXCHANGE_LABEL[exchange]}
             </span>
-            {events.length > 0 && (
-              <button onClick={onClearEvents} className="text-[11px] text-rose-400 hover:text-rose-300">
-                Clear History
-              </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleSound}
+              aria-pressed={soundEnabled}
+              className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-medium transition-colors ${
+                soundEnabled
+                  ? "border-[#3ee0a1]/40 bg-[#3ee0a1]/10 text-[#3ee0a1]"
+                  : "border-[#242424] bg-[#141414] text-[#737373] hover:text-[#a3a3a3]"
+              }`}
+            >
+              {soundEnabled ? <VolumeUpIcon className="h-3.5 w-3.5" /> : <VolumeOffIcon className="h-3.5 w-3.5" />}
+              <span>{soundEnabled ? "Audio ON" : "Audio Muted"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Alerts"
+              className="rounded p-1 text-[#737373] transition-colors hover:bg-[#171717] hover:text-[#e5e5e5]"
+            >
+              <CloseIcon className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="terminal-scrollbar flex-1 space-y-4 overflow-y-auto p-4">
+          {/* Live Triggered Feed */}
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+                Triggered Alerts Feed ({events.length})
+              </span>
+              {events.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onClearEvents}
+                  className="text-[11px] text-[#ff6b81] transition-colors hover:underline"
+                >
+                  Clear History
+                </button>
+              )}
+            </div>
+            {events.length === 0 ? (
+              <div className="rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3 text-center text-xs text-[#737373]">
+                Listening for live {EXCHANGE_LABEL[exchange]} triggers across active rules...
+              </div>
+            ) : (
+              <div className="terminal-scrollbar max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                {events.map((ev) => (
+                  <div
+                    key={ev.id}
+                    onClick={() => onSelectSymbol(ev.symbol)}
+                    className="flex cursor-pointer items-center justify-between rounded-md border border-[#1a1a1a] bg-[#0f0f0f] px-2.5 py-2 transition-colors hover:border-[#383838] hover:bg-[#121212]"
+                  >
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`inline-block h-2 w-2 rounded-full ${
+                            ev.isBullish ? "bg-[#3ee0a1]" : "bg-[#ff6b81]"
+                          }`}
+                        />
+                        <span className="text-xs font-bold text-[#e5e5e5]">
+                          {toDisplaySymbol(ev.exchange, ev.symbol)}
+                        </span>
+                        <span className="rounded border border-[#242424] bg-[#141414] px-1 py-0.5 text-[9px] text-[#a3a3a3]">
+                          {EXCHANGE_LABEL[ev.exchange]}
+                        </span>
+                        <span className={`text-[11px] font-medium ${ev.isBullish ? "text-[#3ee0a1]" : "text-[#ff6b81]"}`}>
+                          {ev.detail}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-[10px] text-[#737373]">{ev.ruleName}</div>
+                    </div>
+                    <div className="text-right text-[10px] text-[#a3a3a3] tabular-nums">
+                      <div>{formatPriceDisplay(ev.price)}</div>
+                      <div className="text-[#737373]">{new Date(ev.ts).toLocaleTimeString()}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
-          {events.length === 0 ? (
-            <div className="rounded-lg border border-[#181b24] bg-[#0f1118] p-3 text-center text-xs text-zinc-500">
-              Listening for live {EXCHANGE_LABEL[exchange]} triggers across active rules...
+
+          {/* Active Alert Rules */}
+          <div className="border-t border-[#1a1a1a] pt-3">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+              Active Scanner Alert Rules
             </div>
-          ) : (
-            <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
-              {events.map((ev) => (
+            <div className="space-y-1.5">
+              {rules.map((r) => (
                 <div
-                  key={ev.id}
-                  onClick={() => onSelectSymbol(ev.symbol)}
-                  className="flex cursor-pointer items-center justify-between rounded-md border border-[#1a1f2c] bg-[#10131c] px-2.5 py-2 hover:border-cyan-500/40"
+                  key={r.id}
+                  className="flex items-center justify-between rounded-md border border-[#1a1a1a] bg-[#0f0f0f] px-2.5 py-2 text-xs"
                 >
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`inline-block h-2 w-2 rounded-full ${
-                          ev.isBullish ? "bg-[#3ee0a1]" : "bg-[#ff6b81]"
-                        }`}
-                      />
-                      <span className="text-xs font-bold text-zinc-100">
-                        {toDisplaySymbol(ev.exchange, ev.symbol)}
-                      </span>
-                      <span className="rounded bg-zinc-800 px-1 py-0.5 text-[9px] text-zinc-400">
-                        {EXCHANGE_LABEL[ev.exchange]}
-                      </span>
-                      <span className="text-[11px] font-medium text-cyan-300">{ev.detail}</span>
+                  <label htmlFor={`alert-rule-enabled-${r.id}`} className="flex cursor-pointer items-center gap-2">
+                    <input
+                      id={`alert-rule-enabled-${r.id}`}
+                      name={`alertRuleEnabled-${r.id}`}
+                      aria-label={`Toggle alert rule ${r.name}`}
+                      type="checkbox"
+                      checked={r.enabled}
+                      onChange={() => onToggleRule(r.id)}
+                      className="h-3.5 w-3.5 accent-[#3ee0a1]"
+                    />
+                    <div>
+                      <div className="font-medium text-[#e5e5e5]">{r.name}</div>
+                      <div className="text-[10px] text-[#737373]">
+                        {r.fieldLabel} {r.op === "abs_gt" ? "|x| >" : r.op === "gt" ? ">" : "<"}{" "}
+                        {formatFilterThreshold(r.field, r.value)} • Sound: {r.sound}
+                      </div>
                     </div>
-                    <div className="mt-0.5 text-[10px] text-zinc-500">{ev.ruleName}</div>
-                  </div>
-                  <div className="text-right font-mono text-[10px] text-zinc-400">
-                    <div>${ev.price}</div>
-                    <div>{new Date(ev.ts).toLocaleTimeString()}</div>
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => playAlertSound(r.sound)}
+                      className="rounded border border-[#242424] bg-[#141414] p-1 text-[#a3a3a3] transition-colors hover:border-[#383838] hover:text-[#e5e5e5]"
+                      title="Preview alert sound"
+                      aria-label={`Preview ${r.sound} sound for ${r.name}`}
+                    >
+                      <VolumeUpIcon className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteRule(r.id)}
+                      className="rounded p-1 text-[#737373] transition-colors hover:bg-[#171717] hover:text-[#ff6b81]"
+                      title="Delete rule"
+                      aria-label={`Delete alert rule ${r.name}`}
+                    >
+                      <TrashIcon className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
               ))}
             </div>
-          )}
-        </div>
+          </div>
 
-        {/* Active Alert Rules */}
-        <div className="border-t border-[#181b24] pt-3">
-          <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            Active Scanner Alert Rules
-          </div>
-          <div className="space-y-1.5">
-            {rules.map((r) => (
-              <div
-                key={r.id}
-                className="flex items-center justify-between rounded-md border border-[#181b24] bg-[#0f1118] px-2.5 py-2 text-xs"
-              >
-                <label className="flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={r.enabled}
-                    onChange={() => onToggleRule(r.id)}
-                    className="h-3.5 w-3.5 accent-[#3ee0a1]"
-                  />
-                  <div>
-                    <div className="font-medium text-zinc-200">{r.name}</div>
-                    <div className="text-[10px] text-zinc-500">
-                      {r.fieldLabel} {r.op === "abs_gt" ? "|x| >" : r.op === "gt" ? ">" : "<"}{" "}
-                      {formatFilterThreshold(r.field, r.value)} • Sound: {r.sound}
-                    </div>
-                  </div>
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => playAlertSound(r.sound)}
-                    className="rounded border border-zinc-700 px-1.5 py-0.5 text-[10px] text-zinc-300 hover:border-zinc-500"
-                    title="Preview alert sound"
-                  >
-                    ♪
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteRule(r.id)}
-                    className="text-sm text-zinc-500 hover:text-rose-400"
-                    title="Delete rule"
-                  >
-                    ×
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Create New Alert Rule */}
-        <form onSubmit={handleCreate} className="space-y-2.5 border-t border-[#181b24] pt-3 text-xs">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            <span>+ Create Custom Alert Rule</span>
-            {parsedAlertVal !== null && (
-              <span className="font-mono text-[10.5px] font-semibold normal-case text-emerald-300">
-                = {formatExactFilterValue(field, parsedAlertVal)}
-              </span>
-            )}
-          </div>
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Alert name (optional, e.g. 5m Momentum Spike)..."
-            className="w-full rounded border border-[#1f2430] bg-[#11131a] px-2.5 py-1.5 text-xs text-zinc-200 outline-none focus:border-cyan-500/50"
-          />
-          <div className="grid grid-cols-3 gap-1.5">
-            <select
-              value={field}
-              onChange={(e) => setField(e.target.value)}
-              className="col-span-2 rounded border border-[#1f2430] bg-[#11131a] px-2 py-1.5 text-xs text-zinc-200"
-            >
-              {renderGroupedFieldOptions(fieldOptions)}
-            </select>
-            <select
-              value={op}
-              onChange={(e) => setOp(e.target.value as "gt" | "lt" | "abs_gt")}
-              className="rounded border border-[#1f2430] bg-[#11131a] px-2 py-1.5 text-xs text-zinc-200"
-            >
-              <option value="abs_gt">|x| &gt;</option>
-              <option value="gt">&gt; Above</option>
-              <option value="lt">&lt; Below</option>
-            </select>
-          </div>
-          <div className="grid grid-cols-3 gap-1.5">
+          {/* Create New Alert Rule */}
+          <form onSubmit={handleCreate} className="space-y-2.5 border-t border-[#1a1a1a] pt-3 text-xs">
+            <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+              <span>+ Create Custom Alert Rule</span>
+              {parsedAlertVal !== null && (
+                <span className="font-mono text-[10.5px] font-semibold normal-case text-[#3ee0a1]">
+                  = {formatExactFilterValue(field, parsedAlertVal)}
+                </span>
+              )}
+            </div>
             <input
-              type="text"
-              inputMode="decimal"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              placeholder="e.g. 1k, 50k, 2.5"
-              className="rounded border border-[#1f2430] bg-[#11131a] px-2 py-1.5 text-xs text-zinc-200 outline-none focus:border-cyan-500/50"
+              id="alert-rule-name"
+              name="alertRuleName"
+              aria-label="Alert rule name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Alert name (optional, e.g. 5m Momentum Spike)..."
+              className="w-full rounded border border-[#242424] bg-[#0f0f0f] px-2.5 py-1.5 text-xs text-[#e5e5e5] outline-none placeholder:text-[#737373] focus:border-[#383838]"
             />
-            <div className="flex items-center gap-1">
+            <div className="grid grid-cols-3 gap-1.5">
               <select
-                value={sound}
-                onChange={(e) => {
-                  const s = e.target.value as SoundId;
-                  setSound(s);
-                  playAlertSound(s);
-                }}
-                className="w-full rounded border border-[#1f2430] bg-[#11131a] px-2 py-1.5 text-xs text-zinc-200"
+                id="alert-rule-field"
+                name="alertRuleField"
+                aria-label="Alert metric"
+                value={field}
+                onChange={(e) => setField(e.target.value)}
+                className="col-span-2 rounded border border-[#242424] bg-[#0f0f0f] px-2 py-1.5 text-xs text-[#e5e5e5] outline-none focus:border-[#383838]"
               >
-                {ALERT_SOUNDS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    🔊 {s.label}
-                  </option>
-                ))}
+                {renderGroupedFieldOptions(fieldOptions)}
+              </select>
+              <select
+                id="alert-rule-op"
+                name="alertRuleOp"
+                aria-label="Alert comparison operator"
+                value={op}
+                onChange={(e) => setOp(e.target.value as "gt" | "lt" | "abs_gt")}
+                className="rounded border border-[#242424] bg-[#0f0f0f] px-2 py-1.5 text-xs text-[#e5e5e5] outline-none focus:border-[#383838]"
+              >
+                <option value="abs_gt">|x| &gt;</option>
+                <option value="gt">&gt; Above</option>
+                <option value="lt">&lt; Below</option>
               </select>
             </div>
-            <select
-              value={cooldownMs}
-              onChange={(e) => setCooldownMs(Number(e.target.value))}
-              className="rounded border border-[#1f2430] bg-[#11131a] px-2 py-1.5 text-xs text-zinc-200"
+            <div className="grid grid-cols-3 gap-1.5">
+              <input
+                id="alert-rule-value"
+                name="alertRuleValue"
+                aria-label="Alert threshold value"
+                type="text"
+                inputMode="decimal"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                placeholder="e.g. 1k, 50k, 2.5"
+                className="rounded border border-[#242424] bg-[#0f0f0f] px-2 py-1.5 font-mono text-xs text-[#e5e5e5] outline-none placeholder:font-sans placeholder:text-[#737373] focus:border-[#383838]"
+              />
+              <div className="flex items-center gap-1">
+                <select
+                  id="alert-rule-sound"
+                  name="alertRuleSound"
+                  aria-label="Alert sound"
+                  value={sound}
+                  onChange={(e) => {
+                    const s = e.target.value as SoundId;
+                    setSound(s);
+                    playAlertSound(s);
+                  }}
+                  className="w-full rounded border border-[#242424] bg-[#0f0f0f] px-2 py-1.5 text-xs text-[#e5e5e5] outline-none focus:border-[#383838]"
+                >
+                  {ALERT_SOUNDS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <select
+                id="alert-rule-cooldown"
+                name="alertRuleCooldown"
+                aria-label="Alert cooldown duration"
+                value={cooldownMs}
+                onChange={(e) => setCooldownMs(Number(e.target.value))}
+                className="rounded border border-[#242424] bg-[#0f0f0f] px-2 py-1.5 text-xs text-[#e5e5e5] outline-none focus:border-[#383838]"
+              >
+                <option value={60_000}>1m cooldown</option>
+                <option value={300_000}>5m cooldown</option>
+                <option value={900_000}>15m cooldown</option>
+                <option value={3_600_000}>1h cooldown</option>
+              </select>
+            </div>
+            <button
+              type="submit"
+              disabled={parsedAlertVal === null}
+              className="w-full rounded border border-[#3ee0a1]/40 bg-[#3ee0a1]/15 py-2 text-xs font-semibold text-[#3ee0a1] transition-colors hover:bg-[#3ee0a1]/25 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <option value={60_000}>1m cooldown</option>
-              <option value={300_000}>5m cooldown</option>
-              <option value={900_000}>15m cooldown</option>
-              <option value={3_600_000}>1h cooldown</option>
-            </select>
-          </div>
-          <button
-            type="submit"
-            disabled={parsedAlertVal === null}
-            className="w-full rounded border border-[#3ee0a1]/40 bg-[#3ee0a1]/15 py-2 text-xs font-semibold text-[#3ee0a1] hover:bg-[#3ee0a1]/25 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            + Add Live Alert Rule
-          </button>
-        </form>
+              + Add Live Alert Rule
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   );
@@ -1032,408 +1078,458 @@ export function OrionFilterModal({
 
   return (
     <div
-      data-testid="orion-filter-modal"
-      className="mt-2.5 rounded-xl border border-cyan-500/35 bg-[#090b10] p-3.5 shadow-[0_12px_36px_rgba(0,0,0,0.65)]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-3 pt-12 backdrop-blur-[1px] sm:px-4 sm:pt-16"
+      onClick={onClose}
     >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#181d2a] pb-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold uppercase tracking-wider text-cyan-300">
-            ⚡ Manual Metric Filter Builder &amp; Thresholds
-          </span>
-          <span
-            data-testid="modal-filter-match-count"
-            className="rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-cyan-200"
-          >
-            Showing {activeMatchCount} / {totalCount} contracts
-          </span>
-          {previewMatchCount !== null && isValidDraft && parsedPrimary && (
-            <span
-              data-testid="modal-filter-live-preview"
-              className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-emerald-200"
-            >
-              Live Input Preview:{" "}
-              {formatFilterRuleSummary(
-                builderField,
-                effectiveOp,
-                parsedPrimary.value,
-                parsedSecondary?.value,
-              )}{" "}
-              ({exactParsedBadgeText}) → {previewMatchCount} matches
+      <div
+        data-testid="orion-filter-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Manual Metric Filter Builder and Thresholds"
+        onClick={(e) => e.stopPropagation()}
+        className="terminal-scrollbar max-h-[85vh] w-full max-w-4xl overflow-y-auto rounded-lg border border-[#242424] bg-[#0a0a0a] p-4 shadow-2xl"
+      >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#1a1a1a] pb-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#e5e5e5]">
+              <FilterIcon className="h-3.5 w-3.5 text-[#a3a3a3]" />
+              <span>Manual Metric Filter Builder &amp; Thresholds</span>
             </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onClearAllFilters}
-            className="rounded-md border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-xs font-semibold text-rose-200 hover:bg-rose-500/25"
-          >
-            Clear All Filters
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-md border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs font-semibold text-zinc-300 hover:text-white"
-          >
-            ✕ Close
-          </button>
-        </div>
-      </div>
-
-      <div className="grid gap-3 lg:grid-cols-[1.35fr_1fr]">
-        {/* Left: Custom Rule Builder */}
-        <div className="rounded-lg border border-zinc-800/90 bg-[#0d1018] p-3">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-zinc-200">
-            <span>Add Manual Filter (Supports 1k, 50k, 2.5m, 1b, $100k, 5%)</span>
-            <div className="flex items-center gap-1.5">
-              <input
-                value={newPresetName}
-                onChange={(e) => onChangeNewPresetName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    onSavePreset();
-                  }
-                }}
-                placeholder="Save preset as..."
-                className="h-6 w-32 rounded border border-zinc-700 bg-zinc-900 px-2 text-[11px] font-normal text-zinc-200 outline-none focus:border-purple-400"
-              />
-              <button
-                type="button"
-                onClick={onSavePreset}
-                className="h-6 rounded border border-purple-500/40 bg-purple-500/15 px-2 text-[11px] text-purple-300 hover:bg-purple-500/25"
-              >
-                Save Preset
-              </button>
-            </div>
-          </div>
-
-          {/* 1-Click Popular Metric Pills */}
-          <div className="mb-2.5 flex flex-wrap items-center gap-1">
-            <span className="mr-1 text-[10px] font-semibold uppercase text-zinc-500">Metric:</span>
-            {(
-              [
-                { field: "volume:1d", label: "Vol 1d $" },
-                { field: "volume:1h", label: "Vol 1h $" },
-                { field: "volume:15m", label: "Vol 15m $" },
-                { field: "volume:5m", label: "Vol 5m $" },
-                { field: "mcap", label: "MCAP $" },
-                { field: "oiUsd", label: "OI $" },
-                { field: "trades:15m", label: "Trades 15m" },
-                { field: "changePct:15m", label: "CHG % 15m" },
-                { field: "oiChangePct:15m", label: "OI CHG % 15m" },
-                { field: "rvol", label: "RVOL" },
-                { field: "price", label: "Price $" },
-              ] as const
-            ).map((m) => (
-              <button
-                key={m.field}
-                type="button"
-                onClick={() => onChangeBuilderField(m.field)}
-                className={`rounded border px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
-                  builderField === m.field
-                    ? "border-cyan-400/70 bg-cyan-500/20 text-cyan-100"
-                    : "border-zinc-800 bg-[#111520] text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              onAddFilter();
-            }}
-            className="flex flex-wrap items-center gap-2 text-xs"
-          >
-            <select
-              data-testid="modal-filter-field"
-              value={builderField}
-              onChange={(e) => onChangeBuilderField(e.target.value)}
-              className="h-8 rounded border border-zinc-700 bg-zinc-900/80 px-2 font-medium text-zinc-100 outline-none focus:border-cyan-500"
+            <span
+              data-testid="modal-filter-match-count"
+              className="rounded-md border border-[#242424] bg-[#141414] px-2 py-0.5 text-[11px] font-semibold text-[#e5e5e5] tabular-nums"
             >
-              {renderGroupedFieldOptions(fieldOptions)}
-            </select>
-
-            <select
-              data-testid="modal-filter-op"
-              value={builderOp}
-              onChange={(e) => onChangeBuilderOp(e.target.value as CompareOp)}
-              className="h-8 rounded border border-zinc-700 bg-zinc-900/80 px-2 font-mono font-bold text-cyan-200 outline-none focus:border-cyan-500"
-            >
-              <option value=">">&gt; (Greater than)</option>
-              <option value=">=">&gt;= (At least)</option>
-              <option value="<">&lt; (Less than)</option>
-              <option value="<=">&lt;= (At most)</option>
-              <option value="=">= (Equals)</option>
-              <option value="between">Between (Range)</option>
-              <option value="abs_gt">|x| &gt; (Abs Move)</option>
-            </select>
-
-            <input
-              type="text"
-              inputMode="decimal"
-              data-testid="modal-filter-input"
-              value={builderValue}
-              onChange={(e) => onChangeBuilderValue(e.target.value)}
-              placeholder="e.g. 1k, 50k, 10m, 2.5"
-              className="h-8 w-36 rounded border border-zinc-700 bg-zinc-900/90 px-2.5 font-mono text-zinc-100 outline-none placeholder:font-sans placeholder:text-zinc-500 focus:border-cyan-400"
-            />
-
-            {needsSecondInput && (
-              <>
-                <span className="text-zinc-400">and</span>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  data-testid="modal-filter-input-max"
-                  value={builderValue2}
-                  onChange={(e) => onChangeBuilderValue2(e.target.value)}
-                  placeholder="Max (e.g. 100m)"
-                  className="h-8 w-32 rounded border border-zinc-700 bg-zinc-900/90 px-2.5 font-mono text-zinc-100 outline-none placeholder:font-sans placeholder:text-zinc-500 focus:border-cyan-400"
-                />
-              </>
-            )}
-
-            {exactParsedBadgeText && (
+              Showing {activeMatchCount} / {totalCount} contracts
+            </span>
+            {previewMatchCount !== null && isValidDraft && parsedPrimary && (
               <span
-                data-testid="modal-filter-parsed-badge"
-                className="inline-flex h-8 items-center rounded border border-emerald-500/35 bg-emerald-500/10 px-2 font-mono text-[11px] font-semibold text-emerald-300"
+                data-testid="modal-filter-live-preview"
+                className="rounded-md border border-[#3ee0a1]/35 bg-[#3ee0a1]/10 px-2 py-0.5 text-[11px] font-semibold text-[#3ee0a1] tabular-nums"
               >
-                {exactParsedBadgeText}
+                Live Input Preview:{" "}
+                {formatFilterRuleSummary(
+                  builderField,
+                  effectiveOp,
+                  parsedPrimary.value,
+                  parsedSecondary?.value,
+                )}{" "}
+                ({exactParsedBadgeText}) → {previewMatchCount} matches
               </span>
             )}
-
+          </div>
+          <div className="flex items-center gap-2">
             <button
-              type="submit"
-              data-testid="modal-filter-add"
-              disabled={!isValidDraft}
-              className="h-8 rounded border border-cyan-500/50 bg-cyan-500/20 px-3.5 font-semibold text-cyan-100 shadow-[0_0_10px_rgba(34,211,238,0.15)] hover:bg-cyan-500/30 disabled:cursor-not-allowed disabled:opacity-40"
+              type="button"
+              onClick={onClearAllFilters}
+              className="rounded-md border border-[#ff6b81]/35 bg-[#ff6b81]/10 px-2.5 py-1 text-xs font-semibold text-[#ff6b81] transition-colors hover:bg-[#ff6b81]/20"
             >
-              + Add Filter
+              Clear All Filters
             </button>
-          </form>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Filter Builder"
+              className="inline-flex items-center gap-1 rounded-md border border-[#242424] bg-[#141414] px-2.5 py-1 text-xs font-semibold text-[#a3a3a3] transition-colors hover:border-[#383838] hover:bg-[#171717] hover:text-[#e5e5e5]"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+              <span>Close</span>
+            </button>
+          </div>
+        </div>
 
-          {(hasInvalidPrimary || hasInvalidSecondary || waitingForSecondary) && (
-            <div className="mt-2">
-              {waitingForSecondary ? (
-                <span className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-200">
-                  Min set ({exactParsedBadgeText}) — enter a Max value above (or type a range like 1k - 50k)
+        <div className="grid gap-3 lg:grid-cols-[1.35fr_1fr]">
+          {/* Left: Custom Rule Builder */}
+          <div className="rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#e5e5e5]">
+              <span>Add Manual Filter (Supports 1k, 50k, 2.5m, 1b, $100k, 5%)</span>
+              <div className="flex items-center gap-1.5">
+                <input
+                  id="modal-filter-preset-name"
+                  name="modalFilterPresetName"
+                  aria-label="Save filter preset name"
+                  value={newPresetName}
+                  onChange={(e) => onChangeNewPresetName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      onSavePreset();
+                    }
+                  }}
+                  placeholder="Save preset as..."
+                  className="h-6 w-32 rounded border border-[#242424] bg-[#0a0a0a] px-2 text-[11px] font-normal text-[#e5e5e5] outline-none placeholder:text-[#737373] focus:border-[#383838]"
+                />
+                <button
+                  type="button"
+                  onClick={onSavePreset}
+                  className="h-6 rounded border border-[#242424] bg-[#141414] px-2 text-[11px] text-[#e5e5e5] transition-colors hover:border-[#383838] hover:bg-[#171717]"
+                >
+                  Save Preset
+                </button>
+              </div>
+            </div>
+
+            {/* 1-Click Popular Metric Pills */}
+            <div className="mb-2.5 flex flex-wrap items-center gap-1">
+              <span className="mr-1 text-[10px] font-semibold uppercase text-[#737373]">Metric:</span>
+              {(
+                [
+                  { field: "volume:1d", label: "Vol 1d $" },
+                  { field: "volume:1h", label: "Vol 1h $" },
+                  { field: "volume:15m", label: "Vol 15m $" },
+                  { field: "volume:5m", label: "Vol 5m $" },
+                  { field: "mcap", label: "MCAP $" },
+                  { field: "oiUsd", label: "OI $" },
+                  { field: "trades:15m", label: "Trades 15m" },
+                  { field: "changePct:15m", label: "CHG % 15m" },
+                  { field: "oiChangePct:15m", label: "OI CHG % 15m" },
+                  { field: "rvol", label: "RVOL" },
+                  { field: "price", label: "Price $" },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.field}
+                  type="button"
+                  onClick={() => onChangeBuilderField(m.field)}
+                  className={`rounded border px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                    builderField === m.field
+                      ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                      : "border-[#1a1a1a] bg-[#0a0a0a] text-[#a3a3a3] hover:border-[#242424] hover:bg-[#141414] hover:text-[#e5e5e5]"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                onAddFilter();
+              }}
+              className="flex flex-wrap items-center gap-2 text-xs"
+            >
+              <select
+                id="modal-filter-field"
+                name="modalFilterField"
+                aria-label="Filter metric"
+                data-testid="modal-filter-field"
+                value={builderField}
+                onChange={(e) => onChangeBuilderField(e.target.value)}
+                className="h-8 rounded border border-[#242424] bg-[#0a0a0a] px-2 font-medium text-[#e5e5e5] outline-none focus:border-[#383838]"
+              >
+                {renderGroupedFieldOptions(fieldOptions)}
+              </select>
+
+              <select
+                id="modal-filter-op"
+                name="modalFilterOp"
+                aria-label="Filter operator"
+                data-testid="modal-filter-op"
+                value={builderOp}
+                onChange={(e) => onChangeBuilderOp(e.target.value as CompareOp)}
+                className="h-8 rounded border border-[#242424] bg-[#0a0a0a] px-2 font-mono font-bold text-[#e5e5e5] outline-none focus:border-[#383838]"
+              >
+                <option value=">">&gt; (Greater than)</option>
+                <option value=">=">&gt;= (At least)</option>
+                <option value="<">&lt; (Less than)</option>
+                <option value="<=">&lt;= (At most)</option>
+                <option value="=">= (Equals)</option>
+                <option value="between">Between (Range)</option>
+                <option value="abs_gt">|x| &gt; (Abs Move)</option>
+              </select>
+
+              <input
+                id="modal-filter-input"
+                name="modalFilterInput"
+                aria-label="Filter threshold value"
+                type="text"
+                inputMode="decimal"
+                data-testid="modal-filter-input"
+                value={builderValue}
+                onChange={(e) => onChangeBuilderValue(e.target.value)}
+                placeholder="e.g. 1k, 50k, 10m, 2.5"
+                className="h-8 w-36 rounded border border-[#242424] bg-[#0a0a0a] px-2.5 font-mono text-[#e5e5e5] outline-none placeholder:font-sans placeholder:text-[#737373] focus:border-[#383838]"
+              />
+
+              {needsSecondInput && (
+                <>
+                  <span className="text-[#a3a3a3]">and</span>
+                  <input
+                    id="modal-filter-input-max"
+                    name="modalFilterInputMax"
+                    aria-label="Filter max threshold value"
+                    type="text"
+                    inputMode="decimal"
+                    data-testid="modal-filter-input-max"
+                    value={builderValue2}
+                    onChange={(e) => onChangeBuilderValue2(e.target.value)}
+                    placeholder="Max (e.g. 100m)"
+                    className="h-8 w-32 rounded border border-[#242424] bg-[#0a0a0a] px-2.5 font-mono text-[#e5e5e5] outline-none placeholder:font-sans placeholder:text-[#737373] focus:border-[#383838]"
+                  />
+                </>
+              )}
+
+              {exactParsedBadgeText && (
+                <span
+                  data-testid="modal-filter-parsed-badge"
+                  className="inline-flex h-8 items-center rounded border border-[#3ee0a1]/35 bg-[#3ee0a1]/10 px-2 font-mono text-[11px] font-semibold text-[#3ee0a1]"
+                >
+                  {exactParsedBadgeText}
                 </span>
-              ) : (
-                <span className="inline-flex items-center rounded border border-rose-500/40 bg-rose-500/15 px-2 py-0.5 text-[11px] text-rose-300">
-                  Enter a valid number or shorthand like 1k, 50k, 10m, 2.5
+              )}
+
+              <button
+                type="submit"
+                data-testid="modal-filter-add"
+                disabled={!isValidDraft}
+                className="h-8 rounded border border-[#383838] bg-[#171717] px-3.5 font-semibold text-[#e5e5e5] transition-colors hover:border-[#525252] hover:bg-[#1f1f1f] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                + Add Filter
+              </button>
+            </form>
+
+            {(hasInvalidPrimary || hasInvalidSecondary || waitingForSecondary) && (
+              <div className="mt-2">
+                {waitingForSecondary ? (
+                  <span className="inline-flex items-center rounded border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-2 py-0.5 text-[11px] text-[#f59e0b]">
+                    Min set ({exactParsedBadgeText}) — enter a Max value above (or type a range like 1k - 50k)
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center rounded border border-[#ff6b81]/40 bg-[#ff6b81]/10 px-2 py-0.5 text-[11px] text-[#ff6b81]">
+                    Enter a valid number or shorthand like 1k, 50k, 10m, 2.5
+                  </span>
+                )}
+              </div>
+            )}
+
+            {/* 1-Click Shorthand Threshold Buttons */}
+            <div className="mt-2.5 flex flex-wrap items-center gap-1">
+              <span className="mr-1 text-[10px] font-semibold uppercase text-[#737373]">
+                Quick {formatFilterFieldLabel(builderField)}:
+              </span>
+              {quickThresholds.map((presetVal) => {
+                const parsed = parseFilterInput(presetVal);
+                const quickOp: CompareOp =
+                  parsed && parsed.value < 0
+                    ? builderOp === "<="
+                      ? "<="
+                      : "<"
+                    : builderOp === "between" || builderOp === "="
+                      ? ">"
+                      : builderOp;
+                const isRuleActive =
+                  parsed !== null &&
+                  manualFilters.some(
+                    (f) =>
+                      f.field === builderField &&
+                      f.op === quickOp &&
+                      Math.abs(f.value - parsed.value) < 1e-9,
+                  );
+                return (
+                  <button
+                    key={presetVal}
+                    type="button"
+                    onClick={() => onApplyQuickRule(builderField, quickOp, presetVal)}
+                    className={`rounded border px-2 py-0.5 font-mono text-[10.5px] font-medium transition-colors ${
+                      isRuleActive
+                        ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                        : "border-[#1a1a1a] bg-[#0a0a0a] text-[#a3a3a3] hover:border-[#242424] hover:bg-[#141414] hover:text-[#e5e5e5]"
+                    }`}
+                    title={`Toggle filter: ${formatFilterFieldLabel(builderField)} ${quickOp} ${presetVal}`}
+                  >
+                    {quickOp === "abs_gt" ? `|x|>${presetVal.toUpperCase()}` : `${quickOp}${presetVal.toUpperCase()}`}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active Manual Filter Chips */}
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#1a1a1a] pt-2.5 text-xs">
+              {manualFilters.map((f) => (
+                <div
+                  key={f.id}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#383838] bg-[#141414] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#e5e5e5]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onEditFilter(f)}
+                    className="hover:underline"
+                    title="Click to edit this filter"
+                  >
+                    {formatFilterRuleSummary(f.field, f.op, f.value, f.value2)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveFilter(f.id)}
+                    className="ml-0.5 text-[#a3a3a3] transition-colors hover:text-[#ff6b81]"
+                    title="Remove filter"
+                    aria-label={`Remove filter ${formatFilterRuleSummary(f.field, f.op, f.value, f.value2)}`}
+                  >
+                    <CloseIcon className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+              {!manualFilters.length && (
+                <span className="text-[11px] text-[#737373]">
+                  No locked filter chips yet — type any value above (like <code className="text-[#a3a3a3]">1k</code> or{" "}
+                  <code className="text-[#a3a3a3]">10m</code>) to filter live or press Enter to pin.
                 </span>
               )}
             </div>
-          )}
-
-          {/* 1-Click Shorthand Threshold Buttons */}
-          <div className="mt-2.5 flex flex-wrap items-center gap-1">
-            <span className="mr-1 text-[10px] font-semibold uppercase text-zinc-500">
-              Quick {formatFilterFieldLabel(builderField)}:
-            </span>
-            {quickThresholds.map((presetVal) => {
-              const parsed = parseFilterInput(presetVal);
-              const quickOp: CompareOp =
-                parsed && parsed.value < 0
-                  ? builderOp === "<="
-                    ? "<="
-                    : "<"
-                  : builderOp === "between" || builderOp === "="
-                    ? ">"
-                    : builderOp;
-              const isRuleActive =
-                parsed !== null &&
-                manualFilters.some(
-                  (f) =>
-                    f.field === builderField &&
-                    f.op === quickOp &&
-                    Math.abs(f.value - parsed.value) < 1e-9,
-                );
-              return (
-                <button
-                  key={presetVal}
-                  type="button"
-                  onClick={() => onApplyQuickRule(builderField, quickOp, presetVal)}
-                  className={`rounded border px-2 py-0.5 font-mono text-[10.5px] font-medium transition-colors ${
-                    isRuleActive
-                      ? "border-cyan-400/70 bg-cyan-500/25 text-cyan-100"
-                      : "border-zinc-800 bg-[#121622] text-cyan-300 hover:border-cyan-500/40 hover:bg-cyan-500/15 hover:text-cyan-100"
-                  }`}
-                  title={`Toggle filter: ${formatFilterFieldLabel(builderField)} ${quickOp} ${presetVal}`}
-                >
-                  {quickOp === "abs_gt" ? `|x|>${presetVal.toUpperCase()}` : `${quickOp}${presetVal.toUpperCase()}`}
-                </button>
-              );
-            })}
           </div>
 
-          {/* Active Manual Filter Chips */}
-          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-zinc-800/80 pt-2.5 text-xs">
-            {manualFilters.map((f) => (
-              <div
-                key={f.id}
-                className="inline-flex items-center gap-1.5 rounded-md border border-cyan-500/40 bg-cyan-500/15 px-2.5 py-1 font-mono text-[11px] font-semibold text-cyan-100"
-              >
-                <button
-                  type="button"
-                  onClick={() => onEditFilter(f)}
-                  className="hover:underline"
-                  title="Click to edit this filter"
-                >
-                  {formatFilterRuleSummary(f.field, f.op, f.value, f.value2)}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onRemoveFilter(f.id)}
-                  className="ml-0.5 text-cyan-300 hover:text-rose-300"
-                  title="Remove filter"
-                >
-                  ✕
-                </button>
+          {/* Right: Scanner Preset Thresholds & Saved Presets */}
+          <div className="flex flex-col justify-between rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+            <div>
+              <div className="mb-2 flex items-center justify-between text-xs font-semibold text-[#e5e5e5]">
+                <span>Scanner Preset Thresholds</span>
+                <span className="text-[10px] font-normal text-[#737373]">Used by top Scanner buttons</span>
               </div>
-            ))}
-            {!manualFilters.length && (
-              <span className="text-[11px] text-zinc-500">
-                No locked filter chips yet — type any value above (like <code className="text-zinc-300">1k</code> or{" "}
-                <code className="text-zinc-300">10m</code>) to filter live or press Enter to pin.
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Right: Scanner Preset Thresholds & Saved Presets */}
-        <div className="flex flex-col justify-between rounded-lg border border-zinc-800/90 bg-[#0d1018] p-3">
-          <div>
-            <div className="mb-2 flex items-center justify-between text-xs font-semibold text-zinc-200">
-              <span>Scanner Preset Thresholds</span>
-              <span className="text-[10px] font-normal text-zinc-500">Used by top Scanner buttons</span>
-            </div>
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              <label className="self-center text-zinc-400">High Volume (5m RVOL &gt;)</label>
-              <input
-                type="text"
-                inputMode="decimal"
-                defaultValue={presetThresholds.highVolume}
-                key={`hv-${presetThresholds.highVolume}`}
-                onBlur={(e) => {
-                  const n = parseShorthandNumber(e.target.value);
-                  if (n !== null && n >= 0) {
-                    onChangePresetThresholds((p) => ({ ...p, highVolume: n }));
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    const n = parseShorthandNumber((e.target as HTMLInputElement).value);
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <label htmlFor="preset-threshold-high-vol" className="self-center text-[#a3a3a3]">
+                  High Volume (5m RVOL &gt;)
+                </label>
+                <input
+                  id="preset-threshold-high-vol"
+                  name="presetThresholdHighVolume"
+                  aria-label="High Volume 5m RVOL threshold"
+                  type="text"
+                  inputMode="decimal"
+                  defaultValue={presetThresholds.highVolume}
+                  key={`hv-${presetThresholds.highVolume}`}
+                  onBlur={(e) => {
+                    const n = parseShorthandNumber(e.target.value);
                     if (n !== null && n >= 0) {
                       onChangePresetThresholds((p) => ({ ...p, highVolume: n }));
                     }
-                  }
-                }}
-                className="rounded border border-zinc-700 bg-zinc-900/70 px-2 py-1 font-mono text-zinc-200"
-              />
-              <label className="self-center text-zinc-400">OI Spike (5m/15m/1h % &gt;)</label>
-              <input
-                type="text"
-                inputMode="decimal"
-                defaultValue={presetThresholds.oiSpike}
-                key={`oi-${presetThresholds.oiSpike}`}
-                onBlur={(e) => {
-                  const n = parseShorthandNumber(e.target.value);
-                  if (n !== null && n >= 0) {
-                    onChangePresetThresholds((p) => ({ ...p, oiSpike: n }));
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    const n = parseShorthandNumber((e.target as HTMLInputElement).value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const n = parseShorthandNumber((e.target as HTMLInputElement).value);
+                      if (n !== null && n >= 0) {
+                        onChangePresetThresholds((p) => ({ ...p, highVolume: n }));
+                      }
+                    }
+                  }}
+                  className="rounded border border-[#242424] bg-[#0a0a0a] px-2 py-1 font-mono text-[#e5e5e5] outline-none focus:border-[#383838]"
+                />
+                <label htmlFor="preset-threshold-oi-spike" className="self-center text-[#a3a3a3]">
+                  OI Spike (5m/15m/1h % &gt;)
+                </label>
+                <input
+                  id="preset-threshold-oi-spike"
+                  name="presetThresholdOiSpike"
+                  aria-label="OI Spike percentage threshold"
+                  type="text"
+                  inputMode="decimal"
+                  defaultValue={presetThresholds.oiSpike}
+                  key={`oi-${presetThresholds.oiSpike}`}
+                  onBlur={(e) => {
+                    const n = parseShorthandNumber(e.target.value);
                     if (n !== null && n >= 0) {
                       onChangePresetThresholds((p) => ({ ...p, oiSpike: n }));
                     }
-                  }
-                }}
-                className="rounded border border-zinc-700 bg-zinc-900/70 px-2 py-1 font-mono text-zinc-200"
-              />
-              <label className="self-center text-zinc-400">Big Movers (|5m/15m/1h %| &gt;)</label>
-              <input
-                type="text"
-                inputMode="decimal"
-                defaultValue={presetThresholds.bigMovers}
-                key={`bm-${presetThresholds.bigMovers}`}
-                onBlur={(e) => {
-                  const n = parseShorthandNumber(e.target.value);
-                  if (n !== null && n >= 0) {
-                    onChangePresetThresholds((p) => ({ ...p, bigMovers: n }));
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    const n = parseShorthandNumber((e.target as HTMLInputElement).value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const n = parseShorthandNumber((e.target as HTMLInputElement).value);
+                      if (n !== null && n >= 0) {
+                        onChangePresetThresholds((p) => ({ ...p, oiSpike: n }));
+                      }
+                    }
+                  }}
+                  className="rounded border border-[#242424] bg-[#0a0a0a] px-2 py-1 font-mono text-[#e5e5e5] outline-none focus:border-[#383838]"
+                />
+                <label htmlFor="preset-threshold-big-movers" className="self-center text-[#a3a3a3]">
+                  Big Movers (|5m/15m/1h %| &gt;)
+                </label>
+                <input
+                  id="preset-threshold-big-movers"
+                  name="presetThresholdBigMovers"
+                  aria-label="Big Movers percentage threshold"
+                  type="text"
+                  inputMode="decimal"
+                  defaultValue={presetThresholds.bigMovers}
+                  key={`bm-${presetThresholds.bigMovers}`}
+                  onBlur={(e) => {
+                    const n = parseShorthandNumber(e.target.value);
                     if (n !== null && n >= 0) {
                       onChangePresetThresholds((p) => ({ ...p, bigMovers: n }));
                     }
-                  }
-                }}
-                className="rounded border border-zinc-700 bg-zinc-900/70 px-2 py-1 font-mono text-zinc-200"
-              />
-              <label className="self-center text-zinc-400">High Funding (|%| &gt;)</label>
-              <input
-                type="text"
-                inputMode="decimal"
-                defaultValue={presetThresholds.highFunding}
-                key={`hf-${presetThresholds.highFunding}`}
-                onBlur={(e) => {
-                  const n = parseShorthandNumber(e.target.value);
-                  if (n !== null && n >= 0) {
-                    onChangePresetThresholds((p) => ({ ...p, highFunding: n }));
-                  }
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    const n = parseShorthandNumber((e.target as HTMLInputElement).value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const n = parseShorthandNumber((e.target as HTMLInputElement).value);
+                      if (n !== null && n >= 0) {
+                        onChangePresetThresholds((p) => ({ ...p, bigMovers: n }));
+                      }
+                    }
+                  }}
+                  className="rounded border border-[#242424] bg-[#0a0a0a] px-2 py-1 font-mono text-[#e5e5e5] outline-none focus:border-[#383838]"
+                />
+                <label htmlFor="preset-threshold-high-funding" className="self-center text-[#a3a3a3]">
+                  High Funding (|%| &gt;)
+                </label>
+                <input
+                  id="preset-threshold-high-funding"
+                  name="presetThresholdHighFunding"
+                  aria-label="High Funding percentage threshold"
+                  type="text"
+                  inputMode="decimal"
+                  defaultValue={presetThresholds.highFunding}
+                  key={`hf-${presetThresholds.highFunding}`}
+                  onBlur={(e) => {
+                    const n = parseShorthandNumber(e.target.value);
                     if (n !== null && n >= 0) {
                       onChangePresetThresholds((p) => ({ ...p, highFunding: n }));
                     }
-                  }
-                }}
-                className="rounded border border-zinc-700 bg-zinc-900/70 px-2 py-1 font-mono text-zinc-200"
-              />
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      const n = parseShorthandNumber((e.target as HTMLInputElement).value);
+                      if (n !== null && n >= 0) {
+                        onChangePresetThresholds((p) => ({ ...p, highFunding: n }));
+                      }
+                    }
+                  }}
+                  className="rounded border border-[#242424] bg-[#0a0a0a] px-2 py-1 font-mono text-[#e5e5e5] outline-none focus:border-[#383838]"
+                />
+              </div>
             </div>
-          </div>
 
-          {savedFilterPresets.length > 0 && (
-            <div className="mt-3 border-t border-zinc-800/80 pt-2.5">
-              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Saved Custom Presets
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {savedFilterPresets.map((sp) => (
-                  <div
-                    key={sp.id}
-                    className="inline-flex h-6 items-center rounded-md border border-purple-500/40 bg-purple-500/10"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onApplySavedPreset(sp)}
-                      className="px-2 text-[11px] font-medium text-purple-200 hover:text-white"
+            {savedFilterPresets.length > 0 && (
+              <div className="mt-3 border-t border-[#1a1a1a] pt-2.5">
+                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+                  Saved Custom Presets
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {savedFilterPresets.map((sp) => (
+                    <div
+                      key={sp.id}
+                      className="inline-flex h-6 items-center rounded-md border border-[#242424] bg-[#141414]"
                     >
-                      ★ {sp.name}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteSavedPreset(sp.id)}
-                      className="pr-1.5 text-[11px] text-purple-400 hover:text-rose-300"
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
+                      <button
+                        type="button"
+                        onClick={() => onApplySavedPreset(sp)}
+                        className="inline-flex items-center gap-1 px-2 text-[11px] font-medium text-[#e5e5e5] hover:text-white"
+                      >
+                        <StarIcon filled className="h-3 w-3 text-[#f59e0b]" />
+                        <span>{sp.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteSavedPreset(sp.id)}
+                        aria-label={`Delete preset ${sp.name}`}
+                        className="pr-1.5 text-[#737373] transition-colors hover:text-[#ff6b81]"
+                      >
+                        <CloseIcon className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </div>

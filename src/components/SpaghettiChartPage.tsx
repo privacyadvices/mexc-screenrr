@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { TIMEFRAMES, TIMEFRAME_TO_MINUTES, formatNumber, type Timeframe } from "@/lib/screener";
 import {
   EXCHANGE_LABEL,
@@ -12,6 +12,16 @@ import {
   toTradingViewChartUrl,
   type ExchangeId,
 } from "@/lib/exchange";
+import { ExchangeBadgeIcon } from "@/components/OrionModals";
+import {
+  ChartIcon,
+  CloseIcon,
+  ExternalLinkIcon,
+  PinIcon,
+  RefreshIcon,
+  SearchIcon,
+  StarIcon,
+} from "@/components/TerminalIcons";
 
 type Mode = "price" | "volume";
 
@@ -50,7 +60,7 @@ function hashSymbol(symbol: string): number {
 
 function colorForSymbol(symbol: string): string {
   const h = hashSymbol(symbol) % 360;
-  return `hsl(${h} 82% 64%)`;
+  return `hsl(${h} 78% 68%)`;
 }
 
 function normalizePrice(values: number[]): number[] {
@@ -84,6 +94,11 @@ function chartPoints(values: number[], min: number, max: number): string {
     .join(" ");
 }
 
+function signedColor(val: number): string {
+  if (!Number.isFinite(val) || val === 0) return "text-[#737373]";
+  return val > 0 ? "text-[#3ee0a1]" : "text-[#ff6b81]";
+}
+
 export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: Mode; exchange?: ExchangeId }) {
   const [data, setData] = useState<SpaghettiResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -96,9 +111,30 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
   const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null);
   const [lockedSymbol, setLockedSymbol] = useState<string | null>(null);
 
+  const loadSpaghetti = useCallback(
+    async (showSpinner = false) => {
+      if (showSpinner) setLoading(true);
+      try {
+        const endpoint = `/api/spaghetti/${exchange}`;
+        const res = await fetch(endpoint);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const payload = (await res.json()) as SpaghettiResponse;
+        setData(payload);
+        setWarning(payload.warning ?? null);
+        setError(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to load spaghetti data");
+        setWarning(null);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [exchange],
+  );
+
   useEffect(() => {
     let alive = true;
-    const load = async () => {
+    const run = async () => {
       try {
         const endpoint = `/api/spaghetti/${exchange}`;
         const res = await fetch(endpoint);
@@ -117,10 +153,10 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
       }
     };
 
-    void load();
+    void run();
     const timer = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
-      void load();
+      void run();
     }, 90_000);
     return () => {
       alive = false;
@@ -138,10 +174,13 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
       .map((x) => x.trim().toUpperCase())
       .filter(Boolean);
 
+    const q = query.trim().toLowerCase();
     const filtered = data.rows
       .filter((row) => {
-        if (query && !row.symbol.toLowerCase().includes(query.trim().toLowerCase())) return false;
-        if (hide.some((k) => row.symbol.includes(k))) return false;
+        if (q && !row.symbol.toLowerCase().includes(q) && !toDisplaySymbol(exchange, row.symbol).toLowerCase().includes(q)) {
+          return false;
+        }
+        if (hide.some((k) => row.symbol.toUpperCase().includes(k))) return false;
         return true;
       })
       .sort((a, b) => b.amount24 - a.amount24)
@@ -163,7 +202,7 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
     }
 
     return out;
-  }, [bars, data, hideKeywords, mode, query, topN]);
+  }, [bars, data, exchange, hideKeywords, mode, query, topN]);
 
   const yBounds = useMemo(() => {
     let min = Number.POSITIVE_INFINITY;
@@ -197,6 +236,13 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
     [series, activeSymbol],
   );
 
+  const resetFilters = () => {
+    setQuery("");
+    setHideKeywords("");
+    setTopN(40);
+    setLockedSymbol(null);
+  };
+
   const zeroY = yForValue(0, yBounds.min, yBounds.max);
   const midHigh = yBounds.max * 0.5;
   const midLow = yBounds.min * 0.5;
@@ -205,61 +251,106 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
   const axisLabel = mode === "price" ? "Normalized Return vs Period Open (%)" : "USDT Volume Deviation vs Window Mean (%)";
 
   return (
-    <div className="min-h-screen bg-[#06080c] text-zinc-200">
-      <div className="mx-auto max-w-[1800px] px-3 py-3 sm:px-4">
-        <header className="sticky top-0 z-40 rounded-xl border border-zinc-800/80 bg-[#0b0e15]/95 p-3 backdrop-blur">
+    <div className="min-h-dvh w-full max-w-[100vw] overflow-x-clip bg-[#0a0a0a] text-[#e5e5e5]">
+      <div className="mx-auto max-w-[1800px] px-2.5 py-2.5 sm:px-4">
+        <header className="relative z-40 rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] px-3 py-2.5 md:sticky md:top-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h1 className="text-base font-bold tracking-tight text-zinc-100">{modeTitle}</h1>
-              <p className="font-mono text-[11px] text-zinc-500">
-                {series.length} contracts • {timeframe} window ({bars} × 5m bars) • as of {data ? new Date(data.asOf).toLocaleTimeString() : "--:--:--"}
-              </p>
+            <div className="flex min-w-0 items-center gap-2">
+              <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[#242424] bg-[#141414]">
+                <ExchangeBadgeIcon exchange={exchange} size="sm" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="truncate text-[14px] font-bold tracking-tight text-[#e5e5e5]">{modeTitle}</h1>
+                <p className="text-[11px] text-[#737373] tabular-nums">
+                  {series.length} contracts • {timeframe} window ({bars} × 5m bars) • as of{" "}
+                  {data ? new Date(data.asOf).toLocaleTimeString() : "--:--:--"}
+                </p>
+              </div>
             </div>
 
-            <nav className="flex flex-wrap items-center gap-1.5 text-xs">
-              <Link href={exchangePath(exchange)} className="rounded border border-zinc-700 bg-[#121621] px-2.5 py-1.5 text-zinc-300 hover:border-zinc-500">
-                {EXCHANGE_LABEL[exchange]} Screener
-              </Link>
-              <Link
-                href={exchangeSpaghettiPath(exchange, "price")}
-                className={`rounded border px-2.5 py-1.5 ${mode === "price" ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200 font-semibold" : "border-zinc-700 bg-[#121621] text-zinc-300"}`}
-              >
-                Price Mode
-              </Link>
-              <Link
-                href={exchangeSpaghettiPath(exchange, "volume")}
-                className={`rounded border px-2.5 py-1.5 ${mode === "volume" ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-200 font-semibold" : "border-zinc-700 bg-[#121621] text-zinc-300"}`}
-              >
-                Volume Mode
-              </Link>
-              <div className="h-4 w-px bg-zinc-800" />
-              {(["mexc", "bybit", "gate", "binance", "hyperliquid"] as ExchangeId[]).map((ex) => (
+            <nav className="scrollbar-none flex max-w-full flex-wrap items-center gap-1 text-[11px]">
+              <div className="flex items-center gap-0.5 rounded-md border border-[#1a1a1a] bg-[#0a0a0a] p-0.5">
                 <Link
-                  key={ex}
-                  href={exchangeSpaghettiPath(ex, mode)}
-                  className={`rounded border px-2.5 py-1.5 ${exchange === ex ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200 font-semibold" : "border-zinc-700 bg-[#121621] text-zinc-400"}`}
+                  href={exchangePath(exchange)}
+                  className="inline-flex h-[24px] shrink-0 items-center rounded px-2 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
                 >
-                  {EXCHANGE_LABEL[ex]}
+                  {EXCHANGE_LABEL[exchange]} Screener
                 </Link>
-              ))}
-              <div className="h-4 w-px bg-zinc-800" />
-              <Link href="/screener/performers" className="rounded border border-zinc-700 bg-[#121621] px-2.5 py-1.5 text-zinc-300 hover:border-zinc-500">
-                Performers
-              </Link>
-              <Link href="/screener/watchlist" className="rounded border border-zinc-700 bg-[#121621] px-2.5 py-1.5 text-zinc-300 hover:border-zinc-500">
-                Watchlist
-              </Link>
+                <Link
+                  href={exchangeSpaghettiPath(exchange, "price")}
+                  className={`inline-flex h-[24px] shrink-0 items-center rounded border px-2 font-semibold transition-colors ${
+                    mode === "price"
+                      ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                      : "border-transparent text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]"
+                  }`}
+                >
+                  Price Mode
+                </Link>
+                <Link
+                  href={exchangeSpaghettiPath(exchange, "volume")}
+                  className={`inline-flex h-[24px] shrink-0 items-center rounded border px-2 font-semibold transition-colors ${
+                    mode === "volume"
+                      ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                      : "border-transparent text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]"
+                  }`}
+                >
+                  Volume Mode
+                </Link>
+              </div>
+
+              <div className="flex items-center gap-0.5 rounded-md border border-[#1a1a1a] bg-[#0a0a0a] p-0.5">
+                {(["mexc", "bybit", "gate", "binance", "hyperliquid"] as ExchangeId[]).map((ex) => (
+                  <Link
+                    key={ex}
+                    href={exchangeSpaghettiPath(ex, mode)}
+                    className={`inline-flex h-[24px] shrink-0 items-center gap-1 rounded border px-2 font-semibold transition-colors ${
+                      exchange === ex
+                        ? "border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                        : "border-transparent text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]"
+                    }`}
+                  >
+                    <ExchangeBadgeIcon exchange={ex} />
+                    <span>{EXCHANGE_LABEL[ex]}</span>
+                  </Link>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-0.5 rounded-md border border-[#1a1a1a] bg-[#0a0a0a] p-0.5">
+                <Link
+                  href="/screener/performers"
+                  className="inline-flex h-[24px] shrink-0 items-center rounded px-2 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
+                >
+                  Performers
+                </Link>
+                <Link
+                  href="/screener/watchlist"
+                  className="inline-flex h-[24px] shrink-0 items-center gap-1 rounded px-2 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
+                >
+                  <StarIcon filled className="h-3 w-3 text-[#f59e0b]" />
+                  <span>Watchlist</span>
+                </Link>
+                <Link
+                  href="/screener/journal"
+                  className="inline-flex h-[24px] shrink-0 items-center rounded px-2 font-medium text-[#a3a3a3] transition-colors hover:bg-[#141414] hover:text-[#e5e5e5]"
+                >
+                  Journal
+                </Link>
+              </div>
             </nav>
           </div>
 
-          <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
-            <div className="flex items-center gap-1 rounded border border-zinc-800 bg-[#0d111a] p-0.5">
+          <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-[#1a1a1a] pt-2 text-xs">
+            <div className="flex items-center gap-0.5 rounded-md border border-[#242424] bg-[#0a0a0a] p-0.5">
               {TIMEFRAMES.map((tf) => (
                 <button
                   key={tf}
+                  type="button"
+                  aria-pressed={timeframe === tf}
                   onClick={() => setTimeframe(tf)}
-                  className={`rounded px-2 py-1 text-[11px] font-medium transition ${
-                    timeframe === tf ? "bg-cyan-500/20 text-cyan-200 border border-cyan-500/40" : "text-zinc-400 hover:text-zinc-200"
+                  className={`rounded px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                    timeframe === tf
+                      ? "border border-[#383838] bg-[#171717] text-[#e5e5e5]"
+                      : "border border-transparent text-[#737373] hover:bg-[#141414] hover:text-[#e5e5e5]"
                   }`}
                 >
                   {tf}
@@ -267,65 +358,127 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
               ))}
             </div>
 
+            <div className="relative flex items-center">
+              <SearchIcon className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-[#737373]" />
+              <input
+                id="spaghetti-search"
+                name="symbolSearch"
+                aria-label="Filter symbol"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter symbol..."
+                className="h-7 w-36 rounded-md border border-[#242424] bg-[#141414] pl-7 pr-2.5 text-[11px] text-[#e5e5e5] outline-none transition-colors placeholder:text-[#737373] focus:border-[#383838]"
+              />
+            </div>
+
             <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter symbol..."
-              className="h-8 rounded border border-zinc-800 bg-[#0e121b] px-2.5 text-xs outline-none placeholder:text-zinc-600 focus:border-cyan-500/50"
-            />
-            <input
+              id="spaghetti-exclude"
+              name="excludeKeywords"
+              aria-label="Exclude symbols"
               value={hideKeywords}
               onChange={(e) => setHideKeywords(e.target.value)}
               placeholder="Exclude: BTC,ETH,SOL"
-              className="h-8 w-44 rounded border border-zinc-800 bg-[#0e121b] px-2.5 text-xs outline-none placeholder:text-zinc-600 focus:border-cyan-500/50"
+              className="h-7 w-44 rounded-md border border-[#242424] bg-[#141414] px-2.5 text-[11px] text-[#e5e5e5] outline-none transition-colors placeholder:text-[#737373] focus:border-[#383838]"
             />
-            <label className="text-[11px] text-zinc-500">Top Vol Lines</label>
-            <input
-              type="number"
-              min={5}
-              max={90}
-              value={topN}
-              onChange={(e) => setTopN(Math.max(5, Math.min(90, Number(e.target.value) || 40)))}
-              className="h-8 w-16 rounded border border-zinc-800 bg-[#0e121b] px-2 font-mono text-xs text-zinc-200"
-            />
+
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="spaghetti-top-n" className="text-[11px] font-medium text-[#737373]">
+                Top Vol Lines
+              </label>
+              <input
+                id="spaghetti-top-n"
+                name="topN"
+                aria-label="Top volume lines"
+                type="number"
+                min={5}
+                max={90}
+                value={topN}
+                onChange={(e) => setTopN(Math.max(5, Math.min(90, Number(e.target.value) || 40)))}
+                className="h-7 w-16 rounded-md border border-[#242424] bg-[#141414] px-2 text-[11px] text-[#e5e5e5] tabular-nums outline-none transition-colors focus:border-[#383838]"
+              />
+            </div>
+
             {lockedSymbol && (
               <button
+                type="button"
+                aria-pressed="true"
+                aria-label={`Unpin ${toDisplaySymbol(exchange, lockedSymbol)}`}
                 onClick={() => setLockedSymbol(null)}
-                className="rounded border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] text-amber-200"
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#f59e0b]/40 bg-[#f59e0b]/10 px-2.5 py-1 text-[11px] font-semibold text-[#f59e0b] transition-colors hover:bg-[#f59e0b]/20"
               >
-                Pinned: {toDisplaySymbol(exchange, lockedSymbol)} ✕
+                <PinIcon filled className="h-3 w-3" />
+                <span>Pinned: {toDisplaySymbol(exchange, lockedSymbol)}</span>
+                <CloseIcon className="h-3 w-3" />
               </button>
             )}
           </div>
         </header>
 
         {loading && !data ? (
-          <div className="py-24 text-center text-zinc-500">Loading relative strength spaghetti chart...</div>
+          <div className="mt-3 space-y-3">
+            <div className="rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="h-3.5 w-64 animate-pulse rounded bg-[#141414]" />
+                <div className="h-3.5 w-28 animate-pulse rounded bg-[#141414]" />
+              </div>
+              <div className="h-[440px] w-full animate-pulse rounded border border-[#1a1a1a] bg-[#0a0a0a]" />
+            </div>
+            <div className="grid gap-3 lg:grid-cols-3">
+              {Array.from({ length: 3 }).map((_, idx) => (
+                <div key={idx} className="space-y-1.5 rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+                  <div className="h-3.5 w-36 animate-pulse rounded bg-[#141414]" />
+                  {Array.from({ length: 6 }).map((__, rIdx) => (
+                    <div key={rIdx} className="h-7 w-full animate-pulse rounded bg-[#141414]" />
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
         ) : error ? (
-          <div className="mt-3 rounded-md border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300">Failed to load: {error}</div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#ff6b81]/30 bg-[#ff6b81]/10 px-4 py-3 text-sm text-[#ff6b81]">
+            <span>Failed to load: {error}</span>
+            <button
+              type="button"
+              onClick={() => void loadSpaghetti(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#ff6b81]/40 bg-[#0a0a0a] px-3 py-1 text-xs font-semibold text-[#e5e5e5] transition-colors hover:border-[#ff6b81] hover:bg-[#141414]"
+            >
+              <RefreshIcon className="h-3.5 w-3.5" />
+              <span>Retry</span>
+            </button>
+          </div>
         ) : (
           <>
-            {warning && <div className="mt-3 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">{warning}</div>}
-            <div className="mt-3 overflow-hidden rounded-xl border border-zinc-800/80 bg-[#0b0e15] p-3">
+            {warning && (
+              <div className="mt-3 rounded-lg border border-[#f59e0b]/30 bg-[#f59e0b]/10 px-3 py-2 text-xs text-[#f59e0b]">
+                {warning}
+              </div>
+            )}
+
+            <div className="mt-3 overflow-hidden rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-zinc-400">{axisLabel} • Click any line or ticker row to pin</span>
+                <span className="text-[#a3a3a3]">{axisLabel} • Click any line or ticker row to pin</span>
                 {activeSeries && (
-                  <div className="flex items-center gap-3 font-mono text-xs">
+                  <div className="flex items-center gap-3 text-xs tabular-nums">
                     <span className="font-bold" style={{ color: colorForSymbol(activeSeries.symbol) }}>
                       {toDisplaySymbol(exchange, activeSeries.symbol)}
                     </span>
-                    <span className={(activeSeries.points.at(-1) ?? 0) >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                      {(activeSeries.points.at(-1) ?? 0) >= 0 ? "+" : ""}
+                    <span className={`font-semibold ${signedColor(activeSeries.points.at(-1) ?? 0)}`}>
+                      {(activeSeries.points.at(-1) ?? 0) > 0 ? "+" : ""}
                       {(activeSeries.points.at(-1) ?? 0).toFixed(2)}%
                     </span>
-                    <span className="text-zinc-500">24h Vol: {formatNumber(activeSeries.amount24)}</span>
+                    <span className="text-[#737373]">24h Vol: ${formatNumber(activeSeries.amount24)}</span>
                   </div>
                 )}
               </div>
 
-              <div className="w-full overflow-x-auto">
-                <svg viewBox={`0 0 ${CHART_W} ${CHART_H}`} className="min-w-[900px] w-full" role="img" aria-label={`${modeTitle} chart`}>
-                  <rect x="0" y="0" width={CHART_W} height={CHART_H} fill="#080b11" />
+              <div className="terminal-scrollbar relative w-full overflow-x-auto rounded border border-[#1a1a1a] bg-[#0a0a0a]">
+                <svg
+                  viewBox={`0 0 ${CHART_W} ${CHART_H}`}
+                  className="min-w-[900px] w-full"
+                  role="img"
+                  aria-label={`${modeTitle} chart`}
+                >
+                  <rect x="0" y="0" width={CHART_W} height={CHART_H} fill="#0a0a0a" />
 
                   {/* Y-axis grid lines & labels */}
                   {[yBounds.max, midHigh, 0, midLow, yBounds.min].map((val, idx) => {
@@ -338,19 +491,33 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
                           y1={y}
                           x2={CHART_W - PAD_X}
                           y2={y}
-                          stroke={isZero ? "#475569" : "#182030"}
+                          stroke={isZero ? "#383838" : "#1a1a1a"}
                           strokeWidth={isZero ? "1.2" : "1"}
                           strokeDasharray={isZero ? "5 4" : undefined}
                         />
-                        <text x={PAD_X - 6} y={y + 4} textAnchor="end" fill={isZero ? "#94a3b8" : "#64748b"} fontSize="10" fontFamily="monospace">
+                        <text
+                          x={PAD_X - 6}
+                          y={y + 4}
+                          textAnchor="end"
+                          fill={isZero ? "#a3a3a3" : "#737373"}
+                          fontSize="10"
+                          fontFamily="var(--font-mono), monospace"
+                        >
                           {val > 0 ? `+${val.toFixed(1)}%` : `${val.toFixed(1)}%`}
                         </text>
                       </g>
                     );
                   })}
 
-                  <line x1={PAD_X} y1={PAD_Y} x2={PAD_X} y2={CHART_H - PAD_Y} stroke="#2a3242" strokeWidth="1" />
-                  <line x1={PAD_X} y1={CHART_H - PAD_Y} x2={CHART_W - PAD_X} y2={CHART_H - PAD_Y} stroke="#2a3242" strokeWidth="1" />
+                  <line x1={PAD_X} y1={PAD_Y} x2={PAD_X} y2={CHART_H - PAD_Y} stroke="#242424" strokeWidth="1" />
+                  <line
+                    x1={PAD_X}
+                    y1={CHART_H - PAD_Y}
+                    x2={CHART_W - PAD_X}
+                    y2={CHART_H - PAD_Y}
+                    stroke="#242424"
+                    strokeWidth="1"
+                  />
 
                   {series.map((s) => {
                     const points = chartPoints(s.points, yBounds.min, yBounds.max);
@@ -372,16 +539,44 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
                   })}
 
                   {/* Zero baseline label on right */}
-                  <text x={CHART_W - PAD_X + 6} y={zeroY + 4} fill="#94a3b8" fontSize="10" fontFamily="monospace">
+                  <text
+                    x={CHART_W - PAD_X + 6}
+                    y={zeroY + 4}
+                    fill="#a3a3a3"
+                    fontSize="10"
+                    fontFamily="var(--font-mono), monospace"
+                  >
                     0.0%
                   </text>
                 </svg>
+
+                {series.length === 0 && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0a0a0a]/85 px-4 text-center">
+                    <div className="mb-2 flex h-9 w-9 items-center justify-center rounded-full border border-[#242424] bg-[#141414] text-[#737373]">
+                      <ChartIcon className="h-4 w-4" />
+                    </div>
+                    <p className="text-sm font-semibold text-[#e5e5e5]">No matching trajectories</p>
+                    <p className="mt-1 text-xs text-[#737373]">
+                      No contracts match your current symbol or exclusion filter.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-md border border-[#383838] bg-[#141414] px-3 py-1.5 text-xs font-semibold text-[#e5e5e5] transition-colors hover:bg-[#171717]"
+                    >
+                      <RefreshIcon className="h-3.5 w-3.5" />
+                      <span>Reset filters</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="mt-3 grid gap-3 lg:grid-cols-3">
-              <div className="rounded-xl border border-zinc-800/80 bg-[#0b0e15] p-3">
-                <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-emerald-400">Relative Leaders ({timeframe})</div>
+              <div className="rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#3ee0a1]">
+                  Relative Leaders ({timeframe})
+                </div>
                 <div className="space-y-1 text-xs">
                   {winners.map((s) => {
                     const endVal = s.points.at(-1) ?? 0;
@@ -389,18 +584,23 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
                     return (
                       <button
                         key={s.symbol}
+                        type="button"
+                        aria-pressed={isPinned}
                         onMouseEnter={() => setHoveredSymbol(s.symbol)}
                         onMouseLeave={() => setHoveredSymbol(null)}
                         onClick={() => setLockedSymbol((prev) => (prev === s.symbol ? null : s.symbol))}
-                        className={`flex w-full items-center justify-between rounded border px-2.5 py-1.5 text-left font-mono transition ${
-                          isPinned ? "border-cyan-500/50 bg-cyan-500/15" : "border-zinc-800/80 bg-[#10141f] hover:border-zinc-600"
+                        className={`flex w-full items-center justify-between rounded border px-2.5 py-1.5 text-left tabular-nums transition-colors ${
+                          isPinned
+                            ? "border-[#f59e0b]/40 bg-[#171717]"
+                            : "border-[#1a1a1a] bg-[#141414] hover:border-[#383838] hover:bg-[#171717]"
                         }`}
                       >
-                        <span className="font-semibold" style={{ color: colorForSymbol(s.symbol) }}>
-                          {toDisplaySymbol(exchange, s.symbol)}
+                        <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: colorForSymbol(s.symbol) }}>
+                          {isPinned && <PinIcon filled className="h-3 w-3 text-[#f59e0b]" />}
+                          <span>{toDisplaySymbol(exchange, s.symbol)}</span>
                         </span>
-                        <span className={endVal >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                          {endVal >= 0 ? "+" : ""}
+                        <span className={`font-semibold ${signedColor(endVal)}`}>
+                          {endVal > 0 ? "+" : ""}
                           {endVal.toFixed(2)}%
                         </span>
                       </button>
@@ -409,8 +609,10 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
                 </div>
               </div>
 
-              <div className="rounded-xl border border-zinc-800/80 bg-[#0b0e15] p-3">
-                <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-rose-400">Relative Laggards ({timeframe})</div>
+              <div className="rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#ff6b81]">
+                  Relative Laggards ({timeframe})
+                </div>
                 <div className="space-y-1 text-xs">
                   {laggards.map((s) => {
                     const endVal = s.points.at(-1) ?? 0;
@@ -418,18 +620,23 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
                     return (
                       <button
                         key={s.symbol}
+                        type="button"
+                        aria-pressed={isPinned}
                         onMouseEnter={() => setHoveredSymbol(s.symbol)}
                         onMouseLeave={() => setHoveredSymbol(null)}
                         onClick={() => setLockedSymbol((prev) => (prev === s.symbol ? null : s.symbol))}
-                        className={`flex w-full items-center justify-between rounded border px-2.5 py-1.5 text-left font-mono transition ${
-                          isPinned ? "border-cyan-500/50 bg-cyan-500/15" : "border-zinc-800/80 bg-[#10141f] hover:border-zinc-600"
+                        className={`flex w-full items-center justify-between rounded border px-2.5 py-1.5 text-left tabular-nums transition-colors ${
+                          isPinned
+                            ? "border-[#f59e0b]/40 bg-[#171717]"
+                            : "border-[#1a1a1a] bg-[#141414] hover:border-[#383838] hover:bg-[#171717]"
                         }`}
                       >
-                        <span className="font-semibold" style={{ color: colorForSymbol(s.symbol) }}>
-                          {toDisplaySymbol(exchange, s.symbol)}
+                        <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: colorForSymbol(s.symbol) }}>
+                          {isPinned && <PinIcon filled className="h-3 w-3 text-[#f59e0b]" />}
+                          <span>{toDisplaySymbol(exchange, s.symbol)}</span>
                         </span>
-                        <span className={endVal >= 0 ? "text-emerald-300" : "text-rose-300"}>
-                          {endVal >= 0 ? "+" : ""}
+                        <span className={`font-semibold ${signedColor(endVal)}`}>
+                          {endVal > 0 ? "+" : ""}
                           {endVal.toFixed(2)}%
                         </span>
                       </button>
@@ -438,27 +645,29 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
                 </div>
               </div>
 
-              <div className="rounded-xl border border-zinc-800/80 bg-[#0b0e15] p-3">
-                <div className="mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">Inspected Contract</div>
+              <div className="rounded-lg border border-[#1a1a1a] bg-[#0f0f0f] p-3">
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#a3a3a3]">
+                  Inspected Contract
+                </div>
                 {activeSeries ? (
-                  <div className="space-y-2.5 rounded border border-zinc-800 bg-[#10141f] p-3 text-xs">
+                  <div className="space-y-2.5 rounded border border-[#242424] bg-[#141414] p-3 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="text-base font-bold" style={{ color: colorForSymbol(activeSeries.symbol) }}>
                         {toDisplaySymbol(exchange, activeSeries.symbol)}
                       </span>
-                      <span className="font-mono text-sm font-semibold text-zinc-200">
-                        {(activeSeries.points.at(-1) ?? 0) >= 0 ? "+" : ""}
+                      <span className={`text-sm font-semibold tabular-nums ${signedColor(activeSeries.points.at(-1) ?? 0)}`}>
+                        {(activeSeries.points.at(-1) ?? 0) > 0 ? "+" : ""}
                         {(activeSeries.points.at(-1) ?? 0).toFixed(2)}%
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
-                      <div className="rounded border border-zinc-800/80 bg-[#0b0e15] p-2">
-                        <div className="text-zinc-500">24h Turnover</div>
-                        <div className="text-zinc-200">{formatNumber(activeSeries.amount24)}</div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px] tabular-nums">
+                      <div className="rounded border border-[#1a1a1a] bg-[#0a0a0a] p-2">
+                        <div className="text-[#737373]">24h Turnover</div>
+                        <div className="font-semibold text-[#e5e5e5]">${formatNumber(activeSeries.amount24)}</div>
                       </div>
-                      <div className="rounded border border-zinc-800/80 bg-[#0b0e15] p-2">
-                        <div className="text-zinc-500">Window Peak / Low</div>
-                        <div className="text-zinc-200">
+                      <div className="rounded border border-[#1a1a1a] bg-[#0a0a0a] p-2">
+                        <div className="text-[#737373]">Window Peak / Low</div>
+                        <div className="font-semibold text-[#e5e5e5]">
                           {Math.max(...activeSeries.points).toFixed(1)}% / {Math.min(...activeSeries.points).toFixed(1)}%
                         </div>
                       </div>
@@ -468,22 +677,24 @@ export default function SpaghettiChartPage({ mode, exchange = "mexc" }: { mode: 
                         href={toExchangeTradeUrl(exchange, activeSeries.symbol)}
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                        className="inline-flex items-center gap-1 rounded border border-[#3ee0a1]/40 bg-[#3ee0a1]/10 px-3 py-1.5 text-[11px] font-semibold text-[#3ee0a1] transition-colors hover:bg-[#3ee0a1]/20"
                       >
-                        Trade on {EXCHANGE_LABEL[exchange]} ↗
+                        <span>Trade on {EXCHANGE_LABEL[exchange]}</span>
+                        <ExternalLinkIcon className="h-3 w-3" />
                       </a>
                       <a
                         href={toTradingViewChartUrl(exchange, activeSeries.symbol)}
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded border border-zinc-700 bg-[#141926] px-3 py-1.5 text-[11px] text-zinc-200 hover:border-zinc-500"
+                        className="inline-flex items-center gap-1 rounded border border-[#242424] bg-[#0a0a0a] px-3 py-1.5 text-[11px] text-[#a3a3a3] transition-colors hover:border-[#383838] hover:text-[#e5e5e5]"
                       >
-                        TradingView ↗
+                        <span>TradingView</span>
+                        <ExternalLinkIcon className="h-3 w-3" />
                       </a>
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded border border-zinc-800 bg-[#10141f] p-4 text-xs text-zinc-500">
+                  <div className="rounded border border-[#1a1a1a] bg-[#141414] p-4 text-xs text-[#737373]">
                     Hover or click any line on the chart or symbol in the leaderboards to inspect its trajectory and open trade links.
                   </div>
                 )}

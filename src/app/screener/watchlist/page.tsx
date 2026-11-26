@@ -1,5 +1,5 @@
-import WatchlistPage from "@/components/WatchlistPage";
+import WatchlistShell from "@/components/WatchlistShell";
 
 export default function ScreenerWatchlistPage() {
-  return <WatchlistPage />;
+  return <WatchlistShell />;
 }
